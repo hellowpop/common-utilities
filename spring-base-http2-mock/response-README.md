@@ -161,6 +161,43 @@ enum UploadCase implements MockScenario {
 
 `closeDelay`는 close 호출 **전** 대기 시간이다. SO_LINGER는 close 자체의 OS 동작이다. 일반 close가 TCP RST를 보장하지는 않는다.
 
+### 클라이언트 연결 강제 종료
+
+사용자 정의 시나리오에서 현재 연결을 즉시 닫으려면 연결 worker에서 `context.forceClose()`를 호출한다.
+
+```java
+enum DisconnectCase implements MockScenario {
+    DISCONNECT_ON_CONNECT;
+
+    @Override
+    public void execute(MockClientContext context) {
+        context.forceClose();
+    }
+}
+```
+
+호출 시 `SO_LINGER`를 비활성화하고 현재 소켓을 닫는다. 시나리오 코드의 흐름은 계속되므로 필요한 정리를 마친 뒤 반환한다. 시나리오가 끝나면 `CLIENT_DISCONNECTED`에 `ACTION_CLOSE`가 기록된다. 지연 종료에는 `CloseClientException(Duration)`을 사용한다.
+
+### 클라이언트에 바이트 전송
+
+연결 worker에서 `context.send(byte[])`를 호출하면 전달한 바이트를 그대로 쓰고 flush한다. HTTP 상태 줄이나 헤더가 필요하면 전송할 배열에 포함한다. 성공 후에는 같은 연결에서 `readChunk()`, `send(byte[])`, `forceClose()` 등을 호출할 수 있다.
+
+```java
+enum BinaryCase implements MockScenario {
+    SEND_ON_CONNECT;
+
+    @Override
+    public void execute(MockClientContext context) throws Exception {
+        context.send(new byte[] {0x01, 0x02});
+        if (context.readChunk() > 0) {
+            context.send(new byte[] {0x03});
+        }
+    }
+}
+```
+
+각 전송에는 `MockOptions.responseTimeout()`이 적용된다. 쓰기 제한 시간을 넘으면 소켓을 닫고 `SocketTimeoutException`을 전달한다. 바이트 전송의 `RESPONSE_SEND`와 `RESPONSE_SENT`에서는 `bytes()`로 배열 길이를 확인할 수 있다.
+
 ## HTTP 요청 단계별 수신
 
 `readHttpProtocol()`은 한 번 소켓을 읽고 해당 read의 모든 bytes를 해석하여 `HttpProtocolResult`를 반환한다. `httpProtocol()`은 추가 I/O 없이 마지막 결과를 조회한다. 한 read로 요청이 끝나지 않으면 다음 호출에 해석 상태를 이어간다. 한 read에 여러 요청이 들어 있으면 모두 해석한다.

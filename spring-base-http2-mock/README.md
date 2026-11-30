@@ -211,6 +211,10 @@ REPLY는 완전한 HTTP 요청을 받은 뒤 응답한다. `reply.max-*`는 요�
 포트는 response 모듈에서 0~65535이며 0은 OS가 배정한다. 실제 주소는 `/test/services`에서 확인한다. Netty 포트는 1~65535다.
 `max-clients`는 모든 response 바인딩이 공유하는 최대 연결 수다. 소켓 옵션의 기본값·범위와 종료 계약은 [response 서버 사용법](response-README.md)을 따른다.
 
+사용자 정의 `MockScenario`에서 `context.forceClose()`를 호출하면 현재 클라이언트 소켓을 즉시 닫는다. 연결만 종료하고 시나리오 코드는 계속 실행되므로, 시나리오도 끝내려면 호출 후 `return`한다. [연결 종료 예제](response-README.md#클라이언트-연결-강제-종료)
+
+`context.send(byte[])`는 현재 연결에 배열의 바이트를 그대로 전송한다. 전송 후 같은 연결에서 읽거나 다시 전송할 수 있다. [바이트 전송 예제](response-README.md#클라이언트에-바이트-전송)
+
 각 엔진을 끄려면 `--mock.services.netty.enabled=false`, `--mock.services.response.enabled=false`를 사용한다. 환경변수는 `NETTY_MOCK_ENABLED`, `RESPONSE_MOCK_ENABLED`다.
 기본 response 포트 환경변수는 `RESPONSE_MOCK_PORT`, `RESPONSE_WAIT_PORT`, `RESPONSE_SLOW_PORT`, 바인딩 주소는 `RESPONSE_MOCK_HOST`다.
 프로세스 종료 시 열린 연결·예약·스레드를 함께 정리한다. 한 엔진이나 Spring 포트의 기동이 실패하면 앱 기동을 실패시키고 이미 시작한 엔진도 정리한다.

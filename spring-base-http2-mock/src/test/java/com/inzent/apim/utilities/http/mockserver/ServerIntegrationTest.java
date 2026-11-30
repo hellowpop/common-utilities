@@ -4,6 +4,8 @@ import org.junit.jupiter.api.Assertions;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import java.io.*;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
@@ -43,6 +45,12 @@ class ServerIntegrationTest {
         HUGE_RESPONSE {
             public void execute(MockClientContext clientContext) throws Exception {
                 clientContext.runPoint(Point.REPLY, () -> { throw new SendResponseException(new MockResponse(new byte[16 * 1024 * 1024])); });
+            }
+        },
+        HUGE_RAW_RESPONSE {
+            @Override
+            public void execute(MockClientContext clientContext) throws Exception {
+                clientContext.send(new byte[16 * 1024 * 1024]);
             }
         },
         UNKNOWN_ACTION {
@@ -126,6 +134,58 @@ class ServerIntegrationTest {
             Assertions.assertEquals(TerminationReason.RESPONSE_COMPLETED, events.all.get(events.all.size()-1).reason());
             Assertions.assertTrue(events.all.stream().anyMatch(e -> e.exception() instanceof ThrowableSnapshot s && s.originalType().equals(SendResponseException.class.getName()) && e.action()));
             Assertions.assertEquals(0, events.count(ServiceEventType.POINT_EXIT));
+        }
+    }
+
+    @Test
+    void sendsExactBytesAndKeepsSessionOpenForAnotherExchange() throws Exception {
+        Events events = new Events();
+        byte[] first = {0, (byte) 0xff, 13, 10};
+        byte[] second = {42};
+        try (MockServerExecutor server = new MockServerExecutor()) {
+            server.addMock("raw-exchange", context -> {
+                context.send(first);
+                if (context.readChunk() == 1 && context.chunk().get() == 7) {
+                    context.send(second);
+                    context.forceClose();
+                }
+            }, LOOPBACK, 0, MockOptions.defaults(), events);
+            server.start();
+            try (Socket socket = connect(events.port())) {
+                Assertions.assertArrayEquals(first, socket.getInputStream().readNBytes(first.length));
+                socket.getOutputStream().write(7);
+                Assertions.assertArrayEquals(second, socket.getInputStream().readAllBytes());
+                Assertions.assertEquals(TerminationReason.ACTION_CLOSE, events.await(ServiceEventType.CLIENT_DISCONNECTED).reason());
+                List<ServiceEvent> sent = events.all.stream().filter(event -> event.type() == ServiceEventType.RESPONSE_SENT).toList();
+                Assertions.assertEquals(List.of(first.length, second.length), sent.stream().map(ServiceEvent::bytes).toList());
+                Assertions.assertTrue(sent.stream().allMatch(event -> event.response() == null));
+            }
+        }
+    }
+
+    @Test
+    void forceCloseDisconnectsBeforeScenarioReturns() throws Exception {
+        Events events = new Events();
+        CountDownLatch scenarioMayReturn = new CountDownLatch(1);
+        try (MockServerExecutor server = new MockServerExecutor()) {
+            server.addMock("force-close", context -> {
+                context.forceClose();
+                context.forceClose();
+                Assertions.assertThrows(InterruptedException.class, context::readChunk);
+                Assertions.assertTrue(scenarioMayReturn.await(5, TimeUnit.SECONDS));
+            }, LOOPBACK, 0, MockOptions.builder().lingerSeconds(30).build(), events);
+            server.start();
+            try (Socket socket = connect(events.port())) {
+                try {
+                    Assertions.assertEquals(-1, socket.getInputStream().read());
+                    Assertions.assertEquals(0, events.count(ServiceEventType.CLIENT_DISCONNECTED));
+                } finally {
+                    scenarioMayReturn.countDown();
+                }
+                Assertions.assertEquals(TerminationReason.ACTION_CLOSE, events.await(ServiceEventType.CLIENT_DISCONNECTED).reason());
+                Assertions.assertEquals(0, events.count(ServiceEventType.EXCEPTION_RECEIVED));
+                Assertions.assertEquals(0, events.count(ServiceEventType.RESPONSE_SEND));
+            }
         }
     }
 
@@ -231,10 +291,12 @@ class ServerIntegrationTest {
         }
     }
 
-    @Test void writeDeadlineClosesNonReadingClientWithoutSentEvent() throws Exception {
+    @ParameterizedTest
+    @EnumSource(value = Cases.class, names = {"HUGE_RESPONSE", "HUGE_RAW_RESPONSE"})
+    void writeDeadlineClosesNonReadingClientWithoutSentEvent(Cases scenario) throws Exception {
         Events events = new Events();
         com.inzent.apim.utilities.http.mockserver.MockOptions options = MockOptions.builder().sendBufferSize(1024).responseTimeout(Duration.ofMillis(150)).build();
-        try (com.inzent.apim.utilities.http.mockserver.MockServerExecutor server = start(Cases.HUGE_RESPONSE, options, events); java.net.Socket socket = new Socket()) {
+        try (MockServerExecutor server = start(scenario, options, events); Socket socket = new Socket()) {
             socket.setReceiveBufferSize(1024);
             socket.connect(new InetSocketAddress(LOOPBACK, events.port()), 2000);
             com.inzent.apim.utilities.http.mockserver.ServiceEvent ended = events.await(ServiceEventType.CLIENT_DISCONNECTED);

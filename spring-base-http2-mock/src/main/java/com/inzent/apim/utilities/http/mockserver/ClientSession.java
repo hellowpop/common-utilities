@@ -1,6 +1,7 @@
 package com.inzent.apim.utilities.http.mockserver;
 
 import java.io.IOException;
+import java.io.OutputStream;
 import java.net.*;
 import java.time.Instant;
 import java.util.*;
@@ -8,7 +9,17 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.*;
 
 final class ClientSession implements Runnable {
-    private enum WriteState { IDLE, WRITING, SENT, TIMEOUT, CANCELLED }
+    private static final class WriteState {
+        private static final WriteState IDLE = new WriteState();
+        private static final WriteState SENT = new WriteState();
+        private static final WriteState TIMEOUT = new WriteState();
+        private static final WriteState CANCELLED = new WriteState();
+    }
+
+    @FunctionalInterface
+    private interface WriteOperation {
+        void write(OutputStream output) throws IOException;
+    }
     final MockServerExecutor executor;
     final MockBinding binding;
     final Socket socket;
@@ -116,8 +127,8 @@ final class ClientSession implements Runnable {
 
     void cancel(TerminationReason cause) {
         cancellation.compareAndSet(null, cause);
-        writeState.getAndUpdate(current -> current == WriteState.IDLE || current == WriteState.WRITING
-            ? WriteState.CANCELLED : current);
+        this.writeState.getAndUpdate(current -> current == WriteState.SENT || current == WriteState.TIMEOUT
+            ? current : WriteState.CANCELLED);
         Thread t = runner;
         try {
             if (t != null) t.interrupt();
@@ -125,6 +136,11 @@ final class ClientSession implements Runnable {
             // Permission/interrupt failures must never prevent physical socket closure.
             executor.closeAsync(this);
         }
+    }
+
+    void forceCloseFromContext() {
+        this.cancellation.compareAndSet(null, TerminationReason.ACTION_CLOSE);
+        this.forceClose();
     }
 
     void forceClose() {
@@ -162,34 +178,56 @@ final class ClientSession implements Runnable {
         }
     }
 
-    void send(MockResponse response) throws Exception {
-        context.checkCancelled();
-        event(ServiceEventType.RESPONSE_SEND, null, false, 0, response.metadata());
-        context.checkCancelled();
-        if (!writeState.compareAndSet(WriteState.IDLE, WriteState.WRITING))
+    void send(MockResponse response) throws IOException, InterruptedException {
+        this.write(output -> HttpResponseWriter.write(output, response), response.metadata(), 0, WriteState.SENT);
+    }
+
+    void sendBytes(byte[] bytes) throws IOException, InterruptedException {
+        this.write(output -> {
+            output.write(bytes);
+            output.flush();
+        }, null, bytes.length, WriteState.IDLE);
+    }
+
+    private void write(WriteOperation operation, ServiceEvent.ResponseMetadata metadata, int bytes,
+                       WriteState successState) throws IOException, InterruptedException {
+        this.context.checkCancelled();
+        // A deadline that races with completion must only affect its own write.
+        WriteState active = new WriteState();
+        if (!this.writeState.compareAndSet(WriteState.IDLE, active)) {
+            this.context.checkCancelled();
             throw new IOException("Response already started");
-        ScheduledFuture<?> deadline = executor.schedule(() -> {
-            if (writeState.compareAndSet(WriteState.WRITING, WriteState.TIMEOUT)) executor.closeAsync(this);
-        }, binding.options.responseTimeout());
+        }
+
+        ScheduledFuture<?> deadline = null;
         try {
-            HttpResponseWriter.write(socket.getOutputStream(), response);
-            if (writeState.compareAndSet(WriteState.WRITING, WriteState.SENT)) {
-                event(ServiceEventType.RESPONSE_SENT, null, false, 0, response.metadata());
-            } else if (writeState.get() == WriteState.TIMEOUT) {
+            this.event(ServiceEventType.RESPONSE_SEND, null, false, bytes, metadata);
+            this.context.checkCancelled();
+            deadline = this.executor.schedule(() -> {
+                if (this.writeState.compareAndSet(active, WriteState.TIMEOUT)) {
+                    this.executor.closeAsync(this);
+                }
+            }, this.binding.options.responseTimeout());
+            operation.write(this.socket.getOutputStream());
+            if (this.writeState.compareAndSet(active, successState)) {
+                this.event(ServiceEventType.RESPONSE_SENT, null, false, bytes, metadata);
+            } else if (this.writeState.get() == WriteState.TIMEOUT) {
                 throw new SocketTimeoutException("Response write deadline exceeded");
             } else {
                 throw new InterruptedException("Response cancelled");
             }
         } catch (IOException problem) {
-            if (writeState.get() == WriteState.TIMEOUT && !(problem instanceof SocketTimeoutException)) {
+            if (this.writeState.get() == WriteState.TIMEOUT && !(problem instanceof SocketTimeoutException)) {
                 SocketTimeoutException timeout = new SocketTimeoutException("Response write deadline exceeded");
                 timeout.initCause(problem);
                 throw timeout;
             }
             throw problem;
         } finally {
-            writeState.compareAndSet(WriteState.WRITING, WriteState.CANCELLED);
-            deadline.cancel(false);
+            this.writeState.compareAndSet(active, WriteState.CANCELLED);
+            if (deadline != null) {
+                deadline.cancel(false);
+            }
         }
     }
 

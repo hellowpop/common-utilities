@@ -1,5 +1,6 @@
 package com.inzent.apim.utilities.http.mockserver;
 
+import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.Objects;
@@ -128,6 +129,20 @@ public final class MockClientContext {
         requireOwner();
         if (session.cancelled() || Thread.currentThread().isInterrupted())
             throw new InterruptedException("Client session cancelled");
+    }
+    /** Write and flush raw bytes on the client worker, leaving the connection open on success. */
+    public void send(byte[] bytes) throws IOException, InterruptedException {
+        this.requireOwner();
+        this.session.sendBytes(Objects.requireNonNull(bytes, "bytes"));
+    }
+
+    /**
+     * Close this client's socket immediately without waiting for the scenario to return.
+     * Call on the client worker and return from the scenario when its work is done.
+     */
+    public void forceClose() {
+        this.requireOwner();
+        this.session.forceCloseFromContext();
     }
     public MockOptions options() { requireOwner(); return session.binding.options; }
     public long clientId() { requireOwner(); return session.id; }

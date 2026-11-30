@@ -25,6 +25,14 @@ HTTP/HTTPS·HTTP/2·SSE·WebSocket과 별도 mock 엔진을 같은 JVM에서 제
 
 사용법은 `response-README.md`, 기존 설계·분석 기록은 `response-*.md`, 진단 도구는 `analysis/response-server/SafetyProbe.java`에 둔다. 원본 150개 파일은 `.migration-archive/response-original/`에 보존하고 SHA-256을 검증했다. 이관 중 `var`와 static import는 명시적 타입·클래스 참조로 바꾸되 공개 API와 실행 계약은 유지한다. 전체 이관·검증 기록은 [response-migration.md](response-migration.md)를 따른다.
 
+### 클라이언트 세션 강제 종료
+
+`MockClientContext.forceClose()`는 해당 worker에서 `ClientSession`의 취소 사유를 `ACTION_CLOSE`로 기록하고, `SO_LINGER`를 해제하는 기존 강제 종료 경로를 동기 호출한다. 취소 이후 추가 소켓 읽기와 후속 응답을 차단한다. 시나리오가 끝나면 기존 종료 경로에서 `CLIENT_DISCONNECTED`를 발행하고 context와 세션 슬롯을 정리한다. 먼저 기록된 취소 사유는 유지한다.
+
+### 클라이언트 세션 바이트 전송
+
+`MockClientContext.send(byte[])`는 연결 worker에서 배열을 그대로 동기 전송하고 flush한다. `ClientSession`은 기존 HTTP 응답과 같은 `responseTimeout` 및 소켓 종료 경로를 사용하며, 예약된 타임아웃은 자신이 등록된 쓰기에만 적용된다. 바이트 전송을 마치면 같은 세션에서 다음 I/O를 수행할 수 있다. `RESPONSE_SEND`와 `RESPONSE_SENT`는 배열 길이만 기록한다.
+
 ## Caller 이관 파일 구성
 
 ### Caller 실행 상세 조회 구성 (2026-11-15)
