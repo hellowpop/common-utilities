@@ -28,7 +28,8 @@ class PojoDiffContextTest {
 		Assertions.assertEquals(2, inherited.getTargetValue());
 		PojoDiffField child = context.getDiff("child").orElseThrow();
 		Assertions.assertSame(context, child.getContext());
-		Assertions.assertEquals(PojoDiffField.CompareResult.DIFFERENT, child.getCompareResult());
+		CompareResult result = child.getCompareResult();
+		Assertions.assertEquals(CompareResult.DIFFERENT, result);
 		PojoDiffContext<?> nested = child.getChildContext().orElseThrow();
 		Assertions.assertSame(context, nested.getParentContext().orElseThrow());
 		Assertions.assertSame(source.child, nested.getSource());

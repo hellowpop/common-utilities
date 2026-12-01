@@ -1,6 +1,9 @@
 package com.inzent.apim.utilities.pojocompare;
 
 import java.lang.reflect.Field;
+import java.time.ZoneId;
+import java.time.temporal.TemporalAccessor;
+import java.time.temporal.TemporalAmount;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -10,8 +13,15 @@ import com.fasterxml.jackson.annotation.JsonInclude.Include;
 import com.fasterxml.jackson.annotation.PropertyAccessor;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.json.JsonWriteFeature;
+import com.fasterxml.jackson.databind.BeanDescription;
+import com.fasterxml.jackson.databind.JavaType;
+import com.fasterxml.jackson.databind.JsonSerializer;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectWriter;
+import com.fasterxml.jackson.databind.SerializationConfig;
+import com.fasterxml.jackson.databind.module.SimpleModule;
+import com.fasterxml.jackson.databind.module.SimpleSerializers;
+import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 import com.fasterxml.jackson.dataformat.xml.XmlMapper;
 import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlElementWrapper;
 import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlProperty;
@@ -19,7 +29,7 @@ import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlRootElement;
 import com.fasterxml.jackson.dataformat.xml.ser.ToXmlGenerator;
 
 final class PojoDiffExport {
-	private static final ObjectMapper JSON = fieldMapper(new ObjectMapper());
+	private static final ObjectMapper JSON = fieldMapper(new ObjectMapper()).registerModule(javaTimeValues());
 	private static final ObjectMapper XML = fieldMapper(XmlMapper.builder().enable(ToXmlGenerator.Feature.WRITE_NULLS_AS_XSI_NIL).build());
 	private static final ObjectWriter XML_VALUE = JSON.writer().with(JsonWriteFeature.ESCAPE_NON_ASCII);
 
@@ -38,6 +48,25 @@ final class PojoDiffExport {
 
 	private static ObjectMapper fieldMapper(ObjectMapper mapper) {
 		return mapper.setVisibility(PropertyAccessor.ALL, Visibility.NONE).setVisibility(PropertyAccessor.FIELD, Visibility.ANY);
+	}
+
+	private static SimpleModule javaTimeValues() {
+		SimpleSerializers serializers = new SimpleSerializers() {
+			@Override
+			public JsonSerializer<?> findSerializer(SerializationConfig config, JavaType type, BeanDescription description) {
+				Class<?> runtimeType = type.getRawClass();
+				if (runtimeType.getModule() == ZoneId.class.getModule() && runtimeType.getName().startsWith("java.time.")) {
+					return super.findSerializer(config, type, description);
+				}
+				return null;
+			}
+		};
+		serializers.addSerializer(TemporalAccessor.class, ToStringSerializer.instance);
+		serializers.addSerializer(TemporalAmount.class, ToStringSerializer.instance);
+		serializers.addSerializer(ZoneId.class, ToStringSerializer.instance);
+		SimpleModule module = new SimpleModule("pojo-compare-java-time");
+		module.setSerializers(serializers);
+		return module;
 	}
 
 	private static List<Entry> entries(PojoDiffContext<?> context, boolean xml) throws JsonProcessingException {

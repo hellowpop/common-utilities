@@ -10,10 +10,6 @@ import lombok.RequiredArgsConstructor;
 /** Result of comparing one declared field. */
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public final class PojoDiffField {
-	public enum CompareResult {
-		EQUAL, DIFFERENT
-	}
-
 	@Getter
 	private final PojoDiffContext<?> context;
 	private final Field field;

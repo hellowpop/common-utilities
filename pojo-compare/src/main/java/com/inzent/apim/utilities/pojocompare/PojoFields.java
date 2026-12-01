@@ -6,7 +6,6 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -16,16 +15,10 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
+import com.inzent.apim.utilities.pojocompare.PojoDiffConfiguration.FieldKind;
+
 final class PojoFields {
 	private PojoFields() {
-	}
-
-	static boolean isBean(Class<?> type) {
-		Module module = type.getModule();
-		String moduleName = module.getName();
-		boolean platform = moduleName != null && (moduleName.startsWith("java.") || moduleName.startsWith("jdk."));
-		return !platform && !type.isArray() && !Enum.class.isAssignableFrom(type) && !type.isRecord()
-				&& !Collection.class.isAssignableFrom(type) && !Map.class.isAssignableFrom(type);
 	}
 
 	static List<Field> fields(Class<?> type) {
@@ -83,7 +76,7 @@ final class PojoFields {
 		}
 	}
 
-	static boolean valuesEqual(Object source, Object target) {
+	static boolean containersEqual(Object source, Object target) {
 		return valuesEqual(source, target, null);
 	}
 
@@ -96,7 +89,7 @@ final class PojoFields {
 		}
 		Class<?> sourceType = source.getClass();
 		Class<?> targetType = target.getClass();
-		if (sourceType != targetType && (sourceType.isArray() || targetType.isArray() || isBean(sourceType) || isBean(targetType))) {
+		if (sourceType != targetType && (sourceType.isArray() || targetType.isArray())) {
 			return false;
 		}
 		if (!(source instanceof Object[] before) || !(target instanceof Object[] after)) {
@@ -126,25 +119,26 @@ final class PojoFields {
 		}
 	}
 
-	static Object copyValue(Object value) {
-		return copyValue(value, null);
+	static Object copyValue(Class<?> declaredType, Object value, PojoDiffConfiguration configuration) {
+		return copyValue(declaredType, value, configuration, null);
 	}
 
-	private static Object copyValue(Object value, Set<Object> path) {
+	private static Object copyValue(Class<?> declaredType, Object value, PojoDiffConfiguration configuration, Set<Object> path) {
 		if (value == null) {
 			return null;
 		}
 		Class<?> type = value.getClass();
-		if (type.isArray()) {
+		FieldKind kind = configuration.kind(declaredType, type);
+		if (kind == FieldKind.CONTAINER && type.isArray()) {
 			return copyArray(value, new IdentityHashMap<>());
 		}
-		if (!isBean(type)) {
+		if (kind != FieldKind.STRUCTURE) {
 			return value;
 		}
-		return copyBean(value, path == null ? Collections.newSetFromMap(new IdentityHashMap<>()) : path);
+		return copyBean(value, configuration, path == null ? Collections.newSetFromMap(new IdentityHashMap<>()) : path);
 	}
 
-	private static Object copyBean(Object bean, Set<Object> path) {
+	private static Object copyBean(Object bean, PojoDiffConfiguration configuration, Set<Object> path) {
 		Class<?> type = bean.getClass();
 		if (!path.add(bean)) {
 			throw new IllegalArgumentException("Cyclic POJO path at " + type.getName());
@@ -153,7 +147,7 @@ final class PojoFields {
 			Object copy = instantiate(type);
 			for (Field field : fields(type)) {
 				requireWritable(field);
-				write(field, copy, copyValue(read(field, bean), path));
+				write(field, copy, copyValue(field.getType(), read(field, bean), configuration, path));
 			}
 			return copy;
 		}

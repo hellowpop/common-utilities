@@ -23,6 +23,8 @@
 
 ## 구조 변경내역
 
+- 2026-12-01 `pojo-compare`에 공유 `PojoDiffConfiguration`을 추가했다. 단일 값·컨테이너·구조체를 predicate로 지정하고, 타입 판정 캐시의 상한과 초기화를 설정할 수 있다. 배열은 컨테이너로 처리하며 `CompareResult`는 독립 공개 enum으로 제공한다. Java 17에서 테스트 27개가 통과했다. [프로젝트 구성](pojo-compare/project.md) · [사용법](pojo-compare/README.md)
+
 - 2026-12-01 `pojo-compare` 독립 Maven 모듈을 추가했다. 상속·중첩 POJO 필드의 차이를 조회하고 JSON/XML 내보내기, 미리보기 및 병합을 지원한다. `transient` 필드는 비교와 복사에서 제외한다. Java 17에서 테스트 15개를 검증했다. [프로젝트 구성](pojo-compare/project.md) · [사용법](pojo-compare/README.md)
 
 - 2026-11-26 `file-spliter` 독립 Maven 모듈을 추가했다. 단일 실행 JAR의 `split` 명령은 일반 파일과 gzip 원본을 정규식으로 분할하고, `analyze` 명령은 검출 패턴이 있는 분할 파일을 결과 폴더로 복사한다. [프로젝트 구성](file-spliter/project.md) · [사용법](file-spliter/README.md)

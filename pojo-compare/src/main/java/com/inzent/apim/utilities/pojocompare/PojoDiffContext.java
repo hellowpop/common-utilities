@@ -11,7 +11,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
-import com.inzent.apim.utilities.pojocompare.PojoDiffField.CompareResult;
+import com.inzent.apim.utilities.pojocompare.PojoDiffConfiguration.FieldKind;
 
 import lombok.Getter;
 
@@ -22,18 +22,23 @@ public final class PojoDiffContext<T> {
 	@Getter
 	private final T target;
 	private final PojoDiffContext<?> parentContext;
+	private final PojoDiffConfiguration configuration;
 	private final List<PojoDiffField> fields;
 	private final List<PojoDiffField> diffs;
 
 	public PojoDiffContext(T source, T target) {
-		this(source, target, null, Collections.newSetFromMap(new IdentityHashMap<>()), Collections.newSetFromMap(new IdentityHashMap<>()));
+		this(source, target, PojoDiffConfiguration.defaults());
 	}
 
-	private PojoDiffContext(T source, T target, PojoDiffContext<?> parentContext, Set<Object> sourcePath, Set<Object> targetPath) {
+	public PojoDiffContext(T source, T target, PojoDiffConfiguration configuration) {
+		this(source, target, Objects.requireNonNull(configuration, "configuration"), null, Collections.newSetFromMap(new IdentityHashMap<>()), Collections.newSetFromMap(new IdentityHashMap<>()));
+	}
+
+	private PojoDiffContext(T source, T target, PojoDiffConfiguration configuration, PojoDiffContext<?> parentContext, Set<Object> sourcePath, Set<Object> targetPath) {
 		Objects.requireNonNull(source, "source");
 		Objects.requireNonNull(target, "target");
 		Class<?> type = source.getClass();
-		if (type != target.getClass() || !PojoFields.isBean(type)) {
+		if (type != target.getClass() || (parentContext == null && configuration.kind(type, type) != FieldKind.STRUCTURE)) {
 			throw new IllegalArgumentException("Expected two POJOs of the same runtime class: " + type.getName() + " and " + target.getClass().getName());
 		}
 		if (sourcePath.contains(source) || targetPath.contains(target)) {
@@ -41,6 +46,7 @@ public final class PojoDiffContext<T> {
 		}
 		this.source = source;
 		this.target = target;
+		this.configuration = configuration;
 		this.parentContext = parentContext;
 		sourcePath.add(source);
 		targetPath.add(target);
@@ -49,14 +55,22 @@ public final class PojoDiffContext<T> {
 			for (Field field : PojoFields.fields(type)) {
 				Object before = PojoFields.read(field, source);
 				Object after = PojoFields.read(field, target);
+				FieldKind beforeKind = before == null ? null : configuration.kind(field.getType(), before.getClass());
+				FieldKind afterKind = after == null ? null : configuration.kind(field.getType(), after.getClass());
 				PojoDiffContext<?> child = null;
 				boolean changed;
-				if (before != null && after != null && before.getClass() == after.getClass() && PojoFields.isBean(before.getClass())) {
-					child = new PojoDiffContext<>(before, after, this, sourcePath, targetPath);
+				if (beforeKind == FieldKind.STRUCTURE && afterKind == FieldKind.STRUCTURE && before.getClass() == after.getClass()) {
+					child = new PojoDiffContext<>(before, after, configuration, this, sourcePath, targetPath);
 					changed = !child.diffs.isEmpty();
 				}
+				else if (beforeKind != afterKind || beforeKind == FieldKind.STRUCTURE) {
+					changed = true;
+				}
+				else if (beforeKind == FieldKind.CONTAINER) {
+					changed = !PojoFields.containersEqual(before, after);
+				}
 				else {
-					changed = !PojoFields.valuesEqual(before, after);
+					changed = !Objects.equals(before, after);
 				}
 				compared.add(new PojoDiffField(this, field, before, after, child, changed ? CompareResult.DIFFERENT : CompareResult.EQUAL));
 			}
@@ -101,7 +115,7 @@ public final class PojoDiffContext<T> {
 		T result = PojoFields.instantiate(type);
 		for (PojoDiffField field : this.fields) {
 			PojoFields.requireWritable(field.declaration());
-			PojoFields.write(field.declaration(), result, resultValue(field));
+			PojoFields.write(field.declaration(), result, this.resultValue(field));
 		}
 		return result;
 	}
@@ -111,7 +125,7 @@ public final class PojoDiffContext<T> {
 		List<Object> replacements = new ArrayList<>(this.diffs.size());
 		for (PojoDiffField diff : this.diffs) {
 			PojoFields.requireWritable(diff.declaration());
-			replacements.add(resultValue(diff));
+			replacements.add(this.resultValue(diff));
 		}
 		for (int index = 0; index < this.diffs.size(); index++) {
 			PojoFields.write(this.diffs.get(index).declaration(), this.source, replacements.get(index));
@@ -119,12 +133,12 @@ public final class PojoDiffContext<T> {
 		return this.source;
 	}
 
-	private static Object resultValue(PojoDiffField field) {
+	private Object resultValue(PojoDiffField field) {
 		PojoDiffContext<?> child = field.getChildContext().orElse(null);
 		if (child != null) {
 			return child.preflight();
 		}
-		return PojoFields.copyValue(field.isDifferent() ? field.getTargetValue() : field.getSourceValue());
+		return PojoFields.copyValue(field.declaration().getType(), field.isDifferent() ? field.getTargetValue() : field.getSourceValue(), this.configuration);
 	}
 
 	public String toJson() throws JsonProcessingException {
