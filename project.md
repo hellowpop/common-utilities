@@ -23,6 +23,8 @@
 
 ## 구조 변경내역
 
+- 2026-12-01 `pojo-compare` 독립 Maven 모듈을 추가했다. 상속·중첩 POJO 필드의 차이를 조회하고 JSON/XML 내보내기, 미리보기 및 병합을 지원한다. `transient` 필드는 비교와 복사에서 제외한다. Java 17에서 테스트 15개를 검증했다. [프로젝트 구성](pojo-compare/project.md) · [사용법](pojo-compare/README.md)
+
 - 2026-11-26 `file-spliter` 독립 Maven 모듈을 추가했다. 단일 실행 JAR의 `split` 명령은 일반 파일과 gzip 원본을 정규식으로 분할하고, `analyze` 명령은 검출 패턴이 있는 분할 파일을 결과 폴더로 복사한다. [프로젝트 구성](file-spliter/project.md) · [사용법](file-spliter/README.md)
 
 - 2026-11-26: 기존 `pom.xml`에서 `mvn -s` 옵션으로 개발·운영 배포 대상을 전환하는 Maven 설정 샘플을 추가했다. Maven 3.9.11에서 각 환경의 SNAPSHOT·릴리스 경로에 JAR, 소스 JAR, POM이 배포되는 것을 임시 로컬 저장소로 검증했다. [설정 및 사용법](maven-deploy/README.md)
