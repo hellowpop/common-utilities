@@ -21,6 +21,7 @@ import com.inzent.apim.utilities.http.client.execution.ExecutionContext;
 import com.inzent.apim.utilities.http.client.model.ConnectMethod;
 import com.inzent.apim.utilities.http.client.model.ConnectVersion;
 import com.inzent.apim.utilities.http.client.model.ConnectorType;
+import com.inzent.apim.utilities.http.client.model.HttpResponsePayload;
 import com.inzent.apim.utilities.http.client.model.WireMode;
 import com.inzent.apim.utilities.http.client.spi.ConnectionPool;
 import com.inzent.apim.utilities.http.client.spi.Http1Protocol;
@@ -219,8 +220,11 @@ public final class HttpClientExecutor
 				                   : "NEW");
 			}
 			context.checkCancelled();
-			context.received(lease.connection()
-			                      .exchange(context));
+			HttpResponsePayload response = lease.connection()
+			                                    .exchange(context);
+			if (response != null) {
+				context.received(response);
+			}
 			context.checkCancelled();
 		}
 		catch (Throwable exception) {

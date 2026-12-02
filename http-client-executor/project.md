@@ -63,6 +63,7 @@ HTTP1_PLAINTEXT_BYTES는 실제 write가 반환된 애플리케이션 bytes를 �
 - 물리 연결 total/perRoute 상한은 raw·정상 연결 모두에 적용한다. idle 선택 FIFO/LIFO와 idle/TTL 만료를 제공하며 검사는 acquire 시 수행한다.
 - raw 요청이 idle 연결로 인해 perRoute 예산을 얻지 못하면 해당 idle 연결을 폐기하고 새 연결을 할당한다.
 - HTTP/1.1은 executor 소유 reader worker에서 응답을 읽고 호출 스레드에서 송신한다. 서버가 업로드 중 완전한 최종 오류 응답을 보내면 송신을 중단하고 그 응답을 반환한다. 요청 송신 완료가 아니면 requestSent는 발생하지 않으며 연결을 폐기한다.
+- Java HTTP/1.1의 요청별 `ExecutionContext.Builder.closeAfterSend(true)`는 reader worker를 시작하지 않고, 기존 serializer의 마지막 flush 직후 `Socket.close()`를 호출한다. 전송과 종료가 성공하면 `requestSent` 이벤트를 기록하고 응답 없이 실행을 완료한다. 닫힌 연결은 pool lease 반환 시 폐기한다. 사용법과 실행 가능한 샘플은 [README.md](README.md#java-요청-전송-직후-소켓-종료)에 있다.
 - cancel의 abort 호출과 detach를 동기화해 이전 요청의 취소가 pool에 반환된 다음 요청 연결을 닫지 않도록 한다.
 - 플랫폼 스레드의 Socket read는 interrupt만으로 깨어나지 않으므로 deadline timer가 호출 스레드 interrupt를 관측해 socket을 닫는다. interrupt flag를 보존한다.
 - callback에서 executor/manager close는 상태 변경 전에 거부한다. context close는 실행 반환 후 수행한다.

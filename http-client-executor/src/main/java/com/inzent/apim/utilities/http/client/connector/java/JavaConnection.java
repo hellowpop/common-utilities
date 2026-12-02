@@ -188,6 +188,15 @@ public class JavaConnection
 			context.transition(ExecutionContext.State.SENDING,
 			                   "SEND",
 			                   "START");
+			if (context.closeAfterSend()) {
+				this.reusable = false;
+				this.send(context);
+				this.socket.close();
+				context.sent(context.request()
+				                    .body()
+				                    .size());
+				return null;
+			}
 			HttpResponsePayload response = com.inzent.apim.utilities.http.client.spi.DuplexExchange.run(context,
 			                                                                                            this.readers,
 			                                                                                            () -> {

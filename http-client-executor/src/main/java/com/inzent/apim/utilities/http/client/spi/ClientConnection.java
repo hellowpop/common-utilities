@@ -7,6 +7,9 @@ import com.inzent.apim.utilities.http.client.model.HttpResponsePayload;
 
 public interface ClientConnection
 		extends AutoCloseable {
+	/**
+	 * Returns the response, or null when the context closes the connection after sending.
+	 */
 	HttpResponsePayload exchange(ExecutionContext context) throws Exception;
 
 	boolean reusable();

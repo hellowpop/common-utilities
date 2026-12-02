@@ -58,6 +58,7 @@ public final class ExecutionContext
 	private final WireMode requestedMode;
 	private final CaptureLevel captureLevel;
 	private final boolean shutdownOutput;
+	private final boolean closeAfterSend;
 	private final int sendChunkBytes;
 	private final long sendIntervalNanos;
 	private boolean responseReadFinished;
@@ -102,6 +103,7 @@ public final class ExecutionContext
 		                     : builder.wireMode;
 		this.captureLevel = builder.captureLevel;
 		this.shutdownOutput = builder.shutdownOutput;
+		this.closeAfterSend = builder.closeAfterSend;
 		this.sendChunkBytes = builder.sendChunkBytes;
 		this.sendIntervalNanos = builder.sendIntervalNanos;
 	}
@@ -184,16 +186,22 @@ public final class ExecutionContext
 			}
 			try {
 				TimeUnit.NANOSECONDS.timedWait(this,
-				                              Math.min(remaining, this.deadline - now));
+				                               Math.min(remaining,
+				                                        this.deadline - now));
 			}
 			catch (InterruptedException interrupted) {
-				Thread.currentThread().interrupt();
+				Thread.currentThread()
+				      .interrupt();
 			}
 		}
 	}
 
 	public boolean shutdownOutput() {
 		return this.shutdownOutput;
+	}
+
+	public boolean closeAfterSend() {
+		return this.closeAfterSend;
 	}
 
 	public boolean requestSent() {
@@ -395,7 +403,9 @@ public final class ExecutionContext
 	public void sent(long bodyBytes) {
 		this.requestSent = true;
 		this.sentBodyBytes = bodyBytes;
-		this.transition(State.RECEIVING,
+		this.transition(this.closeAfterSend
+		                ? State.SENDING
+		                : State.RECEIVING,
 		                "SEND",
 		                "COMPLETE");
 		this.notifyInterceptor(() -> this.interceptor.requestSent(bodyBytes));
@@ -487,6 +497,7 @@ public final class ExecutionContext
 		private WireMode wireMode;
 		private CaptureLevel captureLevel = CaptureLevel.LOGICAL;
 		private boolean shutdownOutput;
+		private boolean closeAfterSend;
 		private int sendChunkBytes;
 		private long sendIntervalNanos;
 
@@ -559,6 +570,17 @@ public final class ExecutionContext
 
 		public Builder shutdownOutput(boolean value) {
 			this.shutdownOutput = value;
+			return this;
+		}
+
+		/**
+		 * Flush the request and close the Java connector's socket without reading the response.
+		 */
+		public Builder closeAfterSend(boolean value) {
+			if (value && this.executor.connectorType() != ConnectorType.JAVA) {
+				throw new IllegalArgumentException("closeAfterSend requires the JAVA connector");
+			}
+			this.closeAfterSend = value;
 			return this;
 		}
 
