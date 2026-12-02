@@ -37,7 +37,7 @@ class PojoDiffContextTest {
 	}
 
 	@Test
-	void previewCopiesStateAndMergeChangesOriginal() {
+	void previewAndMergeReturnSeparateResultsAndMergeChangesOriginal() {
 		Model source = new Model(1, "before", new Child("old"), new int[]{1, 2});
 		Model target = new Model(2, null, new Child("new"), new int[]{3, 4});
 		PojoDiffContext<Model> context = new PojoDiffContext<>(source, target);
@@ -48,24 +48,89 @@ class PojoDiffContextTest {
 		Assertions.assertNotSame(target.numbers, preview.numbers);
 		Assertions.assertEquals("old", source.child.value);
 		Assertions.assertNotSame(preview, context.preflight());
-		Assertions.assertSame(source, context.merge());
+		Model merged = context.merge();
+		Assertions.assertNotSame(source, merged);
+		Assertions.assertNotSame(preview, merged);
+		Assertions.assertNotSame(source.child, merged.child);
+		Assertions.assertNotSame(source.numbers, merged.numbers);
+		Assertions.assertEquals(((Parent) preview).count, ((Parent) merged).count);
+		Assertions.assertEquals(preview.child.value, merged.child.value);
+		Assertions.assertArrayEquals(preview.numbers, merged.numbers);
 		Assertions.assertEquals(((Parent) preview).count, ((Parent) source).count);
-		Assertions.assertNull(source.label);
+		Assertions.assertNull(preview.label);
+		Assertions.assertNull(merged.label);
+		Assertions.assertEquals("before", source.label);
 		Assertions.assertEquals(preview.child.value, source.child.value);
 		Assertions.assertArrayEquals(preview.numbers, source.numbers);
 		Assertions.assertNotSame(target.child, source.child);
 	}
 
 	@Test
-	void copiesUnchangedPreviewAndKeepsUnchangedMergeReference() {
+	void omitsUnchangedFieldsFromResultsAndKeepsOriginalValues() {
 		Model source = new Model(1, "old", new Child("same"), new int[]{1});
 		Model target = new Model(1, "new", new Child("same"), new int[]{1});
 		Child originalChild = source.child;
 		PojoDiffContext<Model> context = new PojoDiffContext<>(source, target);
 
-		Assertions.assertNotSame(originalChild, context.preflight().child);
-		context.merge();
+		Model preview = context.preflight();
+		Assertions.assertNull(preview.child);
+		Assertions.assertNull(preview.numbers);
+		Assertions.assertEquals(0, ((Parent) preview).count);
+		Model merged = context.merge();
+		Assertions.assertNull(merged.child);
+		Assertions.assertNull(merged.numbers);
+		Assertions.assertEquals(0, ((Parent) merged).count);
+		Assertions.assertEquals("new", source.label);
 		Assertions.assertSame(originalChild, source.child);
+	}
+
+	@Test
+	void ignoresNullTargetsAndPreservesNestedSourceValues() throws Exception {
+		ChangeValues source = new ChangeValues();
+		ChangeValues target = new ChangeValues();
+		source.child.bothNull = null;
+		target.child.bothNull = null;
+		source.child.keep = "unchanged";
+		target.child.keep = "unchanged";
+		source.child.omitted = "source value";
+		target.child.omitted = null;
+		Child retained = new Child("source only");
+		retained.next = retained;
+		source.child.retained = retained;
+		target.child.changed = "updated";
+
+		PojoDiffContext<ChangeValues> context = new PojoDiffContext<>(source, target);
+		PojoDiffContext<?> nested = context.getDiff("child").orElseThrow().getChildContext().orElseThrow();
+		List<String> names = new ArrayList<>();
+		nested.iterateDiffs(field -> names.add(field.getField().getName()));
+		Assertions.assertEquals(List.of("changed"), names);
+		Assertions.assertTrue(nested.getDiff(ChangeChild.class.getDeclaredField("bothNull")).isEmpty());
+		Assertions.assertTrue(nested.getDiff("omitted").isEmpty());
+		Assertions.assertTrue(nested.getDiff("retained").isEmpty());
+		String json = context.toJson();
+		String xml = context.toXml();
+		for (String name : List.of("bothNull", "omitted", "retained")) {
+			Assertions.assertFalse(json.contains(name));
+			Assertions.assertFalse(xml.contains(name));
+		}
+
+		ChangeValues preview = context.preflight();
+		Assertions.assertEquals("initial null marker", preview.child.bothNull);
+		Assertions.assertNull(preview.child.keep);
+		Assertions.assertEquals("initial marker", preview.child.omitted);
+		Assertions.assertEquals("updated", preview.child.changed);
+		Assertions.assertNull(source.child.changed);
+
+		ChangeValues merged = context.merge();
+		Assertions.assertEquals(preview.child.bothNull, merged.child.bothNull);
+		Assertions.assertNull(merged.child.keep);
+		Assertions.assertEquals("initial marker", merged.child.omitted);
+		Assertions.assertEquals("updated", merged.child.changed);
+		Assertions.assertNull(source.child.bothNull);
+		Assertions.assertEquals("unchanged", source.child.keep);
+		Assertions.assertEquals("source value", source.child.omitted);
+		Assertions.assertSame(retained, source.child.retained);
+		Assertions.assertEquals("updated", source.child.changed);
 	}
 
 	@Test
@@ -76,9 +141,12 @@ class PojoDiffContextTest {
 		Assertions.assertEquals("added", addition.preflight().child.value);
 		Assertions.assertNotSame(target.child, addition.merge().child);
 
-		PojoDiffContext<Model> removal = new PojoDiffContext<>(source, new Model());
-		Assertions.assertNull(removal.preflight().child);
-		Assertions.assertNull(removal.merge().child);
+		Child originalChild = source.child;
+		PojoDiffContext<Model> omitted = new PojoDiffContext<>(source, new Model());
+		Assertions.assertTrue(omitted.getDiff("child").isEmpty());
+		Assertions.assertNull(omitted.preflight().child);
+		Assertions.assertNull(omitted.merge().child);
+		Assertions.assertSame(originalChild, source.child);
 	}
 
 	@Test
@@ -209,8 +277,8 @@ class PojoDiffContextTest {
 
 	@Test
 	void exportsOnlyChangedFieldsToJsonAndXml() throws Exception {
-		Model source = new Model(1, "before", new Child("old"), new int[]{1});
-		Model target = new Model(1, null, new Child("new & <value>"), new int[]{1});
+		Model source = new Model(1, null, new Child("old"), new int[]{1});
+		Model target = new Model(1, "added", new Child("new & <value>"), new int[]{1});
 		PojoDiffContext<Model> context = new PojoDiffContext<>(source, target);
 
 		JsonNode json = new ObjectMapper().readTree(context.toJson());
@@ -218,7 +286,8 @@ class PojoDiffContextTest {
 		JsonNode child = json.path("fields").get(0);
 		Assertions.assertEquals("child", child.path("name").asText());
 		Assertions.assertEquals("new & <value>", child.path("fields").get(0).path("targetValue").asText());
-		Assertions.assertTrue(json.path("fields").get(1).path("targetValue").isNull());
+		Assertions.assertTrue(json.path("fields").get(1).path("sourceValue").isNull());
+		Assertions.assertEquals("added", json.path("fields").get(1).path("targetValue").asText());
 
 		String xml = context.toXml();
 		Assertions.assertTrue(xml.startsWith("<diff"));
@@ -281,9 +350,25 @@ class PojoDiffContextTest {
 		private String changed = "source";
 		private final int locked;
 
+		private WithLockedField() {
+			this(1);
+		}
+
 		private WithLockedField(int locked) {
 			this.locked = locked;
 		}
+	}
+
+	private static class ChangeValues {
+		private ChangeChild child = new ChangeChild();
+	}
+
+	private static class ChangeChild {
+		private String bothNull = "initial null marker";
+		private String changed;
+		private String keep;
+		private String omitted = "initial marker";
+		private Child retained;
 	}
 
 	private static class Values {

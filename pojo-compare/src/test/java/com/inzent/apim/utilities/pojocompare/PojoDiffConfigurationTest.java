@@ -106,13 +106,16 @@ class PojoDiffConfigurationTest {
 		ArrayValue source = new ArrayValue();
 		ArrayValue target = new ArrayValue();
 		source.value = new int[]{1};
-		target.value = new int[]{1};
 		for (PojoDiffConfiguration config : Set.of(new PojoDiffConfiguration(Set.of(Object.class), Set.of()), new PojoDiffConfiguration(Set.of(), Set.of(Object.class)))) {
+			target.value = new int[]{1};
 			PojoDiffContext<ArrayValue> context = new PojoDiffContext<>(source, target, config);
 			Assertions.assertTrue(context.getDiff("value").isEmpty());
-			int[] preview = (int[]) context.preflight().value;
-			Assertions.assertArrayEquals(new int[]{1}, preview);
-			Assertions.assertNotSame(source.value, preview);
+			Assertions.assertNull(context.preflight().value);
+
+			target.value = new int[]{2};
+			int[] preview = (int[]) new PojoDiffContext<>(source, target, config).preflight().value;
+			Assertions.assertArrayEquals(new int[]{2}, preview);
+			Assertions.assertNotSame(target.value, preview);
 		}
 	}
 

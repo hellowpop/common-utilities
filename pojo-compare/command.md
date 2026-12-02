@@ -21,10 +21,11 @@ POJO object 의 구조를 비교하고 원본과 대조군을 비교하여 대�
     - 대상이 되는 모델에 정의된 field 기준 조회
   - void iterateDiffs(Consumer<PojoDiffField> consumer);
   - T preflight()
-    - 원본 모델에 대조군 값을 merge 한 결과, 원본인스턴스를 업데이트 하지 않고 결과 인스턴스를 새로 생성함
+    - 원본 인스턴스는 유지하고, 대조군에서 변경된 필드만 채운 새 인스턴스를 반환한다.
   - T merge()
-    - 원본모델에 대조군에서 틀린 값을 업데이트 하고 업데이트한 결과셋을 가지는 인스턴스를 반환한다 (preflight 와 공일한 값)
+    - 원본에 대조군의 변경을 적용하고, `preflight()`와 같은 변경 필드만 담은 별도 인스턴스를 반환한다.
 ## diff field
+- 대조군 값이 `null`인 필드는 변경 필드에서 제외하며 병합 시 원본 값을 유지한다.
 - primitive 단위 field
   - container context 참조
   - source instance value 참조

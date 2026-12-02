@@ -23,6 +23,8 @@
 
 ## 구조 변경내역
 
+- 2026-12-02 `pojo-compare`의 `preflight()`와 `merge()`가 변경된 필드만 채운 새 인스턴스를 반환하도록 변경했다. 병합은 원본에도 변경을 적용하며, 대조군이 `null`인 필드는 변경 대상에서 제외해 원본 값을 유지한다. Java 17에서 테스트 28개가 통과했다. [프로젝트 구성](pojo-compare/project.md) · [사용법](pojo-compare/README.md)
+
 - 2026-12-01 `pojo-compare`에 공유 `PojoDiffConfiguration`을 추가했다. 단일 값·컨테이너·구조체를 predicate로 지정하고, 타입 판정 캐시의 상한과 초기화를 설정할 수 있다. 배열은 컨테이너로 처리하며 `CompareResult`는 독립 공개 enum으로 제공한다. Java 17에서 테스트 27개가 통과했다. [프로젝트 구성](pojo-compare/project.md) · [사용법](pojo-compare/README.md)
 
 - 2026-12-01 `pojo-compare` 독립 Maven 모듈을 추가했다. 상속·중첩 POJO 필드의 차이를 조회하고 JSON/XML 내보내기, 미리보기 및 병합을 지원한다. `transient` 필드는 비교와 복사에서 제외한다. Java 17에서 테스트 15개를 검증했다. [프로젝트 구성](pojo-compare/project.md) · [사용법](pojo-compare/README.md)
