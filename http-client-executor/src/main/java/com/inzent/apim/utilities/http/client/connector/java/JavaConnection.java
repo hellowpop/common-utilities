@@ -171,10 +171,7 @@ public class JavaConnection
 		this.current = context;
 		try {
 			context.abortWith(() -> closeQuietly(this.socket));
-			this.socket.setSoTimeout((int) Math.min(Integer.MAX_VALUE,
-			                                        Math.min(context.remainingMillis(),
-			                                                 this.configure.responseIdleTimeout()
-			                                                               .toMillis())));
+			this.socket.setSoTimeout(context.socketReadTimeoutMillis());
 			if (this.forwardProxy && this.configure.proxy()
 			                                       .authorization() != null) {
 				context.requestHeaders(context.request()

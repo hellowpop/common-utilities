@@ -57,6 +57,7 @@ public final class ExecutionContext
 	private ClientHandleInterceptor interceptor;
 	private final WireMode requestedMode;
 	private final CaptureLevel captureLevel;
+	private final Duration readTimeout;
 	private final boolean shutdownOutput;
 	private final long closeAfterSendDelayNanos;
 	private final int sendChunkBytes;
@@ -75,6 +76,7 @@ public final class ExecutionContext
 	private boolean detached;
 	private Thread owner;
 	private volatile long deadline;
+	private volatile boolean unlimitedResponseWait;
 	private HttpRequestPayload request;
 	private HttpResponsePayload response;
 	private BodyStore capture;
@@ -102,6 +104,10 @@ public final class ExecutionContext
 		                     ? this.executor.wireMode()
 		                     : builder.wireMode;
 		this.captureLevel = builder.captureLevel;
+		this.readTimeout = builder.readTimeout == null
+		                   ? this.executor.configure()
+		                                  .responseIdleTimeout()
+		                   : builder.readTimeout;
 		this.shutdownOutput = builder.shutdownOutput;
 		this.closeAfterSendDelayNanos = builder.closeAfterSendDelayNanos;
 		this.sendChunkBytes = builder.sendChunkBytes;
@@ -350,6 +356,12 @@ public final class ExecutionContext
 		}
 	}
 
+	public synchronized void cancelOnDeadline() {
+		if (!this.unlimitedResponseWait) {
+			this.cancel();
+		}
+	}
+
 	public boolean belongsTo(HttpClientExecutor executor) {
 		return this.executor == executor;
 	}
@@ -370,7 +382,7 @@ public final class ExecutionContext
 		if (this.cancelled) {
 			throw new CancellationException("Execution cancelled or timed out");
 		}
-		if (System.nanoTime() >= this.deadline) {
+		if (!this.unlimitedResponseWait && System.nanoTime() >= this.deadline) {
 			throw new java.net.SocketTimeoutException("Execution deadline exceeded");
 		}
 	}
@@ -379,6 +391,29 @@ public final class ExecutionContext
 		this.checkCancelled();
 		return Math.max(1,
 		                java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(this.deadline - System.nanoTime()));
+	}
+
+	public int socketReadTimeoutMillis() throws IOException {
+		if (this.readTimeout.isZero()) {
+			return 0;
+		}
+		long limit = Math.min(Integer.MAX_VALUE,
+		                      this.remainingMillis());
+		return this.readTimeout.compareTo(Duration.ofMillis(limit)) >= 0
+		       ? (int) limit
+		       : (int) Math.max(1,
+		                        this.readTimeout.toMillis());
+	}
+
+	public synchronized void beginResponseWait() throws IOException {
+		if (this.readTimeout.isZero()) {
+			this.checkCancelled();
+			this.unlimitedResponseWait = true;
+		}
+	}
+
+	public boolean unlimitedResponseWait() {
+		return this.unlimitedResponseWait;
 	}
 
 	public void connectResult(boolean success,
@@ -506,6 +541,7 @@ public final class ExecutionContext
 		private ClientHandleInterceptor interceptor;
 		private WireMode wireMode;
 		private CaptureLevel captureLevel = CaptureLevel.LOGICAL;
+		private Duration readTimeout;
 		private boolean shutdownOutput;
 		private long closeAfterSendDelayNanos = -1;
 		private int sendChunkBytes;
@@ -580,6 +616,19 @@ public final class ExecutionContext
 
 		public Builder shutdownOutput(boolean value) {
 			this.shutdownOutput = value;
+			return this;
+		}
+
+		/**
+		 * Override the Java socket read timeout. Zero or a negative value waits indefinitely after sending.
+		 */
+		public Builder readTimeout(Duration timeout) {
+			if (this.executor.connectorType() != ConnectorType.JAVA) {
+				throw new IllegalArgumentException("readTimeout requires the JAVA connector");
+			}
+			this.readTimeout = timeout.isNegative()
+			                   ? Duration.ZERO
+			                   : timeout;
 			return this;
 		}
 

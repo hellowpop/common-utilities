@@ -4,6 +4,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -14,6 +15,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 
 import com.inzent.apim.utilities.http.client.config.ConnectionConfigure;
@@ -27,6 +29,102 @@ import com.inzent.apim.utilities.http.client.model.RequestBody;
 import com.inzent.apim.utilities.http.client.spi.Http1Protocol;
 
 class Http1IntegrationTest {
+	@ParameterizedTest
+	@CsvSource({"default, 2000, false",
+	            "30, 2000, false",
+	            "1500, 2000, true",
+	            "0, 500, true",
+	            "-1, 500, true"})
+	void javaReadTimeoutCanBeOverridden(String readTimeout,
+	                                    long executionTimeoutMillis,
+	                                    boolean succeeds) throws Exception {
+		ConnectionConfigure configure = ConnectionConfigure.builder()
+		                                                   .responseIdleTimeout(Duration.ofMillis(50))
+		                                                   .executionTimeout(Duration.ofMillis(executionTimeoutMillis))
+		                                                   .build();
+		try (ServerSocket server = new ServerSocket(0);
+		     HttpClientManager manager = HttpClientManager.create(configure);
+		     HttpClientExecutor executor = manager.executorBuilder(ConnectorType.JAVA)
+		                                          .build()) {
+			server.setSoTimeout(3000);
+			CompletableFuture<Void> served = CompletableFuture.runAsync(() -> {
+				try (Socket socket = server.accept()) {
+					socket.setSoTimeout(3000);
+					readHeaders(socket.getInputStream());
+					Thread.sleep(800);
+					socket.getOutputStream()
+					      .write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK".getBytes(StandardCharsets.US_ASCII));
+				}
+				catch (Exception exception) {
+					throw new java.util.concurrent.CompletionException(exception);
+				}
+			});
+			ExecutionContext.Builder request = ExecutionContext.builder(executor)
+			                                                   .url(URI.create("http://127.0.0.1:" + server.getLocalPort()));
+			if (!"default".equals(readTimeout)) {
+				request.readTimeout(Duration.ofMillis(Long.parseLong(readTimeout)));
+			}
+			try (ExecutionContext context = request.build()) {
+				context.execute();
+				if (succeeds) {
+					context.throwIfFailed();
+					Assertions.assertArrayEquals("OK".getBytes(StandardCharsets.US_ASCII),
+					                             context.response()
+					                                    .body()
+					                                    .bytes(10));
+				} else {
+					Assertions.assertInstanceOf(SocketTimeoutException.class,
+					                            context.failure());
+				}
+				served.get(3,
+				           TimeUnit.SECONDS);
+			}
+		}
+	}
+
+	@Test
+	void cancelsUnlimitedJavaResponseWait() throws Exception {
+		try (ServerSocket server = new ServerSocket(0);
+		     HttpClientManager manager = HttpClientManager.create(ConnectionConfigure.defaults());
+		     HttpClientExecutor executor = manager.executorBuilder(ConnectorType.JAVA)
+		                                          .build()) {
+			server.setSoTimeout(3000);
+			CompletableFuture<Void> requestSent = new CompletableFuture<>();
+			try (ExecutionContext context = ExecutionContext.builder(executor)
+			                                                .url(URI.create("http://127.0.0.1:" + server.getLocalPort()))
+			                                                .readTimeout(Duration.ZERO)
+			                                                .interceptor(new ClientHandleInterceptor() {
+				                                                @Override
+				                                                public void requestSent(long bodyBytes) {
+					                                                requestSent.complete(null);
+				                                                }
+			                                                })
+			                                                .build()) {
+				CompletableFuture<ExecutionContext> response = CompletableFuture.supplyAsync(context::execute);
+				try (Socket socket = server.accept()) {
+					socket.setSoTimeout(3000);
+					readHeaders(socket.getInputStream());
+					requestSent.get(3,
+					                TimeUnit.SECONDS);
+					Assertions.assertFalse(response.isDone());
+					context.cancel();
+					Assertions.assertEquals(-1,
+					                        socket.getInputStream()
+					                              .read());
+					Assertions.assertEquals(ExecutionContext.State.CANCELLED,
+					                        response.get(3,
+					                                     TimeUnit.SECONDS)
+					                                .state());
+				}
+				finally {
+					context.cancel();
+					response.get(3,
+					             TimeUnit.SECONDS);
+				}
+			}
+		}
+	}
+
 	@Test
 	void flushesBodySegmentsAndWaitsBetweenThem() throws Exception {
 		try (HttpClientManager manager = HttpClientManager.create(ConnectionConfigure.defaults());

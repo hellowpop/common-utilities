@@ -324,6 +324,21 @@ try (ExecutionContext context = ExecutionContext.builder(executor)
 
 크기는 양수이며 간격에는 `java.time.Duration`을 사용한다. `Duration.ZERO`는 구간별로 즉시 flush한다. 크기는 실제 본문 바이트 기준이며 헤더와 HTTP 프레이밍은 제외한다. 첫 구간은 즉시 전송하며 마지막 구간을 flush하면 대기 없이 응답 처리로 넘어간다. 옵션을 생략하면 기존처럼 요청 끝에서 한 번 flush한다. 서버의 개별 read 크기는 TCP/TLS 버퍼링에 따라 달라질 수 있다.
 
+## Java 요청별 응답 읽기 제한
+
+`ConnectorType.JAVA`의 HTTP/1.1 요청은 `ExecutionContext.Builder.readTimeout(Duration)`으로 소켓 읽기 제한을 지정할 수 있다. HTTP와 HTTPS에 적용된다.
+
+```java
+try (ExecutionContext context = ExecutionContext.builder(executor)
+                                                .url(URI.create("https://localhost:8443/status"))
+                                                .readTimeout(Duration.ofSeconds(10))
+                                                .build()) {
+    context.execute().throwIfFailed();
+}
+```
+
+양수를 지정하면 소켓 읽기에 해당 제한을 적용하며, 전체 `executionTimeout`도 적용한다. 옵션을 생략하면 실행기의 `responseIdleTimeout`을 사용한다. `Duration.ZERO` 또는 음수는 요청 전송이 끝난 뒤 전체 실행 제한 시간과 무관하게 응답을 기다린다. 준비, 연결, 송신에는 기존 시간 제한이 적용된다. 무제한 대기 중에도 `context.cancel()`로 연결을 닫을 수 있다.
+
 ## Java 요청 전송 후 소켓 종료
 
 `ConnectorType.JAVA`의 HTTP/1.1 요청에 `.closeAfterSend(Duration.ofMillis(500))`을 지정하면 마지막 flush가 끝난 시점부터 500ms 동안 연결을 유지한 뒤 소켓을 닫는다. HTTP와 HTTPS에 적용되며 `sendChunks`를 사용하면 마지막 구간까지 모두 보낸 후 대기를 시작한다. `closeAfterSend(true)`와 `closeAfterSend(Duration.ZERO)`는 마지막 flush 직후 소켓을 닫는다. `shutdownOutput(true)`도 지정한 경우 대기 종료 시 소켓 전체를 닫는다.

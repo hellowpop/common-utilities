@@ -197,7 +197,7 @@ public final class HttpClientExecutor
 					                                                        TimeUnit.MILLISECONDS);
 				}
 			}
-			timeout = this.timer.schedule(context::cancel,
+			timeout = this.timer.schedule(context::cancelOnDeadline,
 			                              this.configure.executionTimeout()
 			                                            .toNanos(),
 			                              TimeUnit.NANOSECONDS);
