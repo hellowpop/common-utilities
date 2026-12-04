@@ -324,9 +324,9 @@ try (ExecutionContext context = ExecutionContext.builder(executor)
 
 크기는 양수이며 간격에는 `java.time.Duration`을 사용한다. `Duration.ZERO`는 구간별로 즉시 flush한다. 크기는 실제 본문 바이트 기준이며 헤더와 HTTP 프레이밍은 제외한다. 첫 구간은 즉시 전송하며 마지막 구간을 flush하면 대기 없이 응답 처리로 넘어간다. 옵션을 생략하면 기존처럼 요청 끝에서 한 번 flush한다. 서버의 개별 read 크기는 TCP/TLS 버퍼링에 따라 달라질 수 있다.
 
-## Java 요청 전송 직후 소켓 종료
+## Java 요청 전송 후 소켓 종료
 
-`ConnectorType.JAVA`의 HTTP/1.1 요청에 `.closeAfterSend(true)`를 지정하면 마지막 flush 직후 소켓을 닫는다. HTTP와 HTTPS에 적용되며 `sendChunks`와 함께 쓰면 마지막 구간까지 전송한다. `shutdownOutput(true)`도 지정한 경우 소켓 전체를 닫는다.
+`ConnectorType.JAVA`의 HTTP/1.1 요청에 `.closeAfterSend(Duration.ofMillis(500))`을 지정하면 마지막 flush가 끝난 시점부터 500ms 동안 연결을 유지한 뒤 소켓을 닫는다. HTTP와 HTTPS에 적용되며 `sendChunks`를 사용하면 마지막 구간까지 모두 보낸 후 대기를 시작한다. `closeAfterSend(true)`와 `closeAfterSend(Duration.ZERO)`는 마지막 flush 직후 소켓을 닫는다. `shutdownOutput(true)`도 지정한 경우 대기 종료 시 소켓 전체를 닫는다.
 
 ```java
 try (HttpClientManager manager = HttpClientManager.create(ConnectionConfigure.defaults());
@@ -335,16 +335,16 @@ try (HttpClientManager manager = HttpClientManager.create(ConnectionConfigure.de
                                                 .url(URI.create("http://localhost:8080/upload"))
                                                 .method(ConnectMethod.POST)
                                                 .body(RequestBody.bytes("text/plain", "hello".getBytes(StandardCharsets.UTF_8)))
-                                                .closeAfterSend(true)
+                                                .closeAfterSend(Duration.ofMillis(500))
                                                 .build()) {
     context.execute().throwIfFailed();
     System.out.println(context.requestSent());
 }
 ```
 
-로컬 전송과 소켓 종료가 성공하면 상태는 `COMPLETED`, `requestSent()`는 `true`, `response()`는 `null`이다. `requestSent` 콜백은 소켓을 닫은 뒤 호출되며 `responseReceived` 콜백은 생략된다. 서버 수신이나 처리 결과는 별도로 확인해야 한다. 사용한 연결은 풀에서 폐기한다.
+대기 중에는 응답을 읽지 않으며 `execute()`는 소켓이 닫힌 뒤 반환한다. 요청이 취소되거나 `executionTimeout`에 도달하면 설정한 대기 시간이 끝나기 전에 연결을 닫는다. 로컬 전송과 소켓 종료가 성공하면 상태는 `COMPLETED`, `requestSent()`는 `true`, `response()`는 `null`이다. `requestSent` 콜백은 소켓을 닫은 뒤 호출되며 `responseReceived` 콜백은 생략된다. 사용한 연결은 풀에서 폐기한다.
 
-[JavaCloseAfterSendSampleTest](src/test/java/com/inzent/apim/utilities/http/client/JavaCloseAfterSendSampleTest.java)는 HTTP와 HTTPS 루프백 서버에서 본문 전체와 EOF를 확인한다. 프로젝트 루트에서 실행한다.
+[JavaCloseAfterSendSampleTest](src/test/java/com/inzent/apim/utilities/http/client/JavaCloseAfterSendSampleTest.java)는 HTTP와 HTTPS 루프백 서버에서 본문 전체를 받은 뒤 소켓이 즉시 닫히거나 지정 시간 동안 유지되는지 확인한다. 프로젝트 루트에서 실행한다.
 
 ```powershell
 mvn -f http-client-executor/pom.xml "-Dtest=JavaCloseAfterSendSampleTest" test

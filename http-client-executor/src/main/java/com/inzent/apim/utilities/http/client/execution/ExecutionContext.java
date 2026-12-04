@@ -58,7 +58,7 @@ public final class ExecutionContext
 	private final WireMode requestedMode;
 	private final CaptureLevel captureLevel;
 	private final boolean shutdownOutput;
-	private final boolean closeAfterSend;
+	private final long closeAfterSendDelayNanos;
 	private final int sendChunkBytes;
 	private final long sendIntervalNanos;
 	private boolean responseReadFinished;
@@ -103,7 +103,7 @@ public final class ExecutionContext
 		                     : builder.wireMode;
 		this.captureLevel = builder.captureLevel;
 		this.shutdownOutput = builder.shutdownOutput;
-		this.closeAfterSend = builder.closeAfterSend;
+		this.closeAfterSendDelayNanos = builder.closeAfterSendDelayNanos;
 		this.sendChunkBytes = builder.sendChunkBytes;
 		this.sendIntervalNanos = builder.sendIntervalNanos;
 	}
@@ -173,6 +173,16 @@ public final class ExecutionContext
 	}
 
 	public synchronized void awaitSendInterval() throws IOException {
+		this.awaitInterval(this.sendIntervalNanos);
+	}
+
+	public synchronized void awaitCloseAfterSendDelay() throws IOException {
+		if (this.closeAfterSendDelayNanos > 0) {
+			this.awaitInterval(this.closeAfterSendDelayNanos);
+		}
+	}
+
+	private void awaitInterval(long intervalNanos) throws IOException {
 		long start = System.nanoTime();
 		while (true) {
 			this.checkCancelled();
@@ -180,7 +190,7 @@ public final class ExecutionContext
 				throw new IOException("Response read finished during upload");
 			}
 			long now = System.nanoTime();
-			long remaining = this.sendIntervalNanos - (now - start);
+			long remaining = intervalNanos - (now - start);
 			if (remaining <= 0) {
 				return;
 			}
@@ -201,7 +211,7 @@ public final class ExecutionContext
 	}
 
 	public boolean closeAfterSend() {
-		return this.closeAfterSend;
+		return this.closeAfterSendDelayNanos >= 0;
 	}
 
 	public boolean requestSent() {
@@ -403,7 +413,7 @@ public final class ExecutionContext
 	public void sent(long bodyBytes) {
 		this.requestSent = true;
 		this.sentBodyBytes = bodyBytes;
-		this.transition(this.closeAfterSend
+		this.transition(this.closeAfterSend()
 		                ? State.SENDING
 		                : State.RECEIVING,
 		                "SEND",
@@ -497,7 +507,7 @@ public final class ExecutionContext
 		private WireMode wireMode;
 		private CaptureLevel captureLevel = CaptureLevel.LOGICAL;
 		private boolean shutdownOutput;
-		private boolean closeAfterSend;
+		private long closeAfterSendDelayNanos = -1;
 		private int sendChunkBytes;
 		private long sendIntervalNanos;
 
@@ -577,10 +587,24 @@ public final class ExecutionContext
 		 * Flush the request and close the Java connector's socket without reading the response.
 		 */
 		public Builder closeAfterSend(boolean value) {
-			if (value && this.executor.connectorType() != ConnectorType.JAVA) {
+			if (value) {
+				return this.closeAfterSend(Duration.ZERO);
+			}
+			this.closeAfterSendDelayNanos = -1;
+			return this;
+		}
+
+		/**
+		 * Close the Java connector's socket after the given delay from the final flush, without reading the response.
+		 */
+		public Builder closeAfterSend(Duration delay) {
+			if (this.executor.connectorType() != ConnectorType.JAVA) {
 				throw new IllegalArgumentException("closeAfterSend requires the JAVA connector");
 			}
-			this.closeAfterSend = value;
+			if (delay.isNegative()) {
+				throw new IllegalArgumentException("closeAfterSend requires a non-negative delay");
+			}
+			this.closeAfterSendDelayNanos = delay.toNanos();
 			return this;
 		}
 

@@ -191,6 +191,7 @@ public class JavaConnection
 			if (context.closeAfterSend()) {
 				this.reusable = false;
 				this.send(context);
+				context.awaitCloseAfterSendDelay();
 				this.socket.close();
 				context.sent(context.request()
 				                    .body()
