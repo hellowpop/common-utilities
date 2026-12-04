@@ -10,7 +10,7 @@
   function newPath(id){return {id,delay:defaultDelay(),name:'request',requestUrl:null,requestPath:'/',method:'POST',headers:{},payload:{chunked:[false],contentType:['APPLICATION_JSON'],contentEncoding:['IDENTITY'],contentLength:[4096],blockSize:[128]},pathHooks:{pre:'',post:''},requestHooks:{pre:'',post:''},successStatusMin:200,successStatusMax:299};}
   function defaultDelay(){return {mode:'NONE',fixedMillis:0,minMillis:0,maxMillis:0};}
   function normalizeScenario(value){
-    const s=clone(value);s.executionMode??='LOOPS';s.durationSeconds??=60;
+    const s=clone(value);s.executionMode??='LOOPS';s.durationSeconds??=60;s.skipTlsVerification??=false;
     if(Array.isArray(s.paths))for(const p of s.paths)if(p&&typeof p==='object')p.delay={...defaultDelay(),...p.delay};return s;
   }
   function validateExecution(s){

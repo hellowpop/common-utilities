@@ -24,6 +24,8 @@
 - hook/path iteration 상세는 실행당 1000개를 보존하고 초과 표시한다. 전체 요청 결과는 개별 영속화한다. 결과 writer는 1024건 queue를 사용하고 한 건씩 JDBC 저장한다.
 - 기본 7일 retention, cleanup tombstone, startup orphan 정리, run 1GiB/앱 전체 4GiB body 예산을 구현했다. 임시 디스크는 생성 전 여유 검사와 streaming을 사용하며 설계의 정밀한 run별 임시 quota는 미제공이다. 실행별 로그 예산은 시작 전 최대 파일 크기×개수×stream 수를 검증한다.
 - 취소와 terminal 전환을 동일 lock으로 보호하며 deadline interrupt 전달/해제를 동기화한다. DB 장애는 checksummed journal로 전환하고 재시작 시 replay한다. 잘린 마지막 record는 격리하고 LOST_RESULTS를 유지한다. 완전한 record의 checksum 손상은 기동 오류로 알린다.
+- 반복 취소와 종료 정리가 경합해도 워커에 취소 인터럽트를 한 번만 전달한다. request/path/worker의 post 처리와 결과 기록은 취소 인터럽트에서 보호하며, 워커와 영속화 정리 후 실행 슬롯을 반환한다.
+- `skipTlsVerification`은 시나리오와 실행 스냅샷에 저장되는 boolean이다. 기본값은 `false`이며, `true`인 시나리오의 HTTPS 연결에서 전용 TLS 컨텍스트와 호스트명 검증 생략을 적용한다.
 - sources JAR 첨부, 루트 Markdown 포함, 기본 install 테스트 생략을 적용했다. commit/push는 수행하지 않았다.
 
 ### 구현 검증 기록

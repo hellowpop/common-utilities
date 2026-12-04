@@ -22,8 +22,8 @@ final class WorkerRunner implements Runnable {
     private final RequestPacer pacer;
     WorkerRunner(RunService s,RunState r,RunState.Worker w,ResultWriter writer,RunLogManager logs){service=s;run=r;worker=w;this.writer=writer;this.logs=logs;stream=String.format("worker-%04d",w.index);pacer=new RequestPacer(r.seed,w.index);}
     @Override public void run(){
-        if(!worker.claimed.compareAndSet(false,true))return;
-        worker.thread=Thread.currentThread();worker.status="RUNNING";worker.startedAt=Instant.now().toString();
+		if (!this.worker.start())
+			return;
         try{
             if(run.stopping())return;
             logs.log(stream,"START worker="+worker.index);
@@ -33,10 +33,10 @@ final class WorkerRunner implements Runnable {
         }catch(InterruptedException e){if(!run.stopping())run.fatal(e);}
         catch(Throwable e){run.fatal(e);worker.status="FAILED";}
         finally{
-            Thread.interrupted();
+			this.worker.beginCleanup();
             try{var c=RunService.context(run,worker,null,null,"worker","post");if(!service.hook(run,run.scenario.workerHooks.post,c,"worker","post",logs,stream))run.fatal(new IllegalStateException("Worker post failed"));logs.log(stream,"END requests="+worker.completed);}
             catch(Throwable e){run.fatal(e);}
-            worker.status=run.stopping()?"CANCELLED":"COMPLETED";worker.endedAt=Instant.now().toString();worker.thread=null;worker.done.countDown();Thread.interrupted();
+			this.worker.finish(this.run.stopping());
         }
     }
     private void path(Scenario.RequestPath path,long loop)throws InterruptedException{
@@ -52,7 +52,9 @@ final class WorkerRunner implements Runnable {
                 request(path,matrix.at(index),index,loop);pacer.completed(path.id);
             }
         }finally{
-            Thread.interrupted();var c=RunService.context(run,worker,path,null,"path","post");boolean ok=service.hook(run,path.pathHooks.post,c,"path:"+path.id,"post",logs,stream);iteration.put("post",ok?"OK":"FAILED");iteration.put("endedAt",Instant.now().toString());run.iteration(iteration);
+			this.worker.beginCleanup();
+            var c=RunService.context(run,worker,path,null,"path","post");boolean ok=service.hook(run,path.pathHooks.post,c,"path:"+path.id,"post",logs,stream);iteration.put("post",ok?"OK":"FAILED");iteration.put("endedAt",Instant.now().toString());run.iteration(iteration);
+			this.worker.endCleanup();
         }
     }
     private void request(Scenario.RequestPath path,PayloadSpec spec,long combination,long loop){
@@ -86,7 +88,9 @@ final class WorkerRunner implements Runnable {
             if((method.equals("GET")||method.equals("HEAD"))&&(sent.body().size()!=0||spec.chunked()||!spec.contentEncoding().name().equals("IDENTITY")))throw new IllegalArgumentException("GET/HEAD cannot send body");
             Map<String,List<String>> headers=new LinkedHashMap<>(sent.headers());headers.putAll(headerExtras);result.put("uri",uri.toASCIIString());result.put("method",method);result.put("requestHeaders",headers);result.put("requestBodySize",sent.body().size());
             if(deadline<=System.nanoTime())throw new TimeoutException("Request deadline expired");stage="HTTP";
-            received=service.transport.execute(new TransportRequest(uri,method,headers,sent.body(),spec.chunked()),Duration.ofNanos(deadline-System.nanoTime()));
+			TransportRequest transportRequest = new TransportRequest(uri, method, headers, sent.body(), spec.chunked(),
+					this.run.scenario.skipTlsVerification);
+			received = this.service.transport.execute(transportRequest, Duration.ofNanos(deadline - System.nanoTime()));
             result.put("status",received.status());result.put("responseHeaders",received.headers());result.put("receivedBytes",received.body().size());result.put("sentBytes",received.sentBytes());result.put("wireNanos",received.elapsedNanos());
             response.put("status",received.status());response.put("headers",new LinkedHashMap<>(received.headers()));response.put("body",bodyText(received.body(),encoding(received.headers())));response.put("bodyAvailable",response.get("body")!=null);response.put("bodySize",received.body().size());
             boolean ok=received.status()>=path.successStatusMin&&received.status()<=path.successStatusMax;exchange.put("success",ok);if(!ok){result.put("errorType","HTTP_STATUS");result.put("error","Unexpected HTTP status "+received.status());}
@@ -94,7 +98,8 @@ final class WorkerRunner implements Runnable {
             exchange.put("success",false);exchange.put("error",RunState.brief(e));result.put("error",RunState.brief(e));
             result.put("errorType",run.stopping()?"CANCELLED":System.nanoTime()>=deadline?"TIMEOUT":stage);
         }finally{
-            watchdog.close();Thread.interrupted();
+			watchdog.close();
+			this.worker.beginCleanup();
             try{
                 var context=RunService.context(run,worker,path,exchange,"request","post");boolean post=service.hook(run,path.requestHooks.post,context,"request:"+id,"post",logs,stream);
                 if(!post){exchange.put("success",false);result.put("postError","Request post hook failed");result.putIfAbsent("errorType","SCRIPT_POST");}
@@ -110,7 +115,8 @@ final class WorkerRunner implements Runnable {
             finally{close(received);close(replacement);close(prepared);}
             result.putIfAbsent("success",false);result.put("artifacts",artifacts);result.put("elapsedNanos",System.nanoTime()-begin);result.put("endedAt",Instant.now().toString());
             try{writer.offer(result);}catch(Exception e){Thread.interrupted();try{writer.append(Map.of("type","result","value",result));run.recoveryPending();}catch(Exception failed){run.lostResults();}run.fatal(e);}
-            run.result(result);worker.completed++;try{logs.log(stream,"REQUEST "+id+" status="+result.get("status")+" success="+result.get("success")+" elapsedMs="+(System.nanoTime()-begin)/1e6);}catch(Exception e){run.fatal(e);}Thread.interrupted();
+            run.result(result);worker.completed++;try{logs.log(stream,"REQUEST "+id+" status="+result.get("status")+" success="+result.get("success")+" elapsedMs="+(System.nanoTime()-begin)/1e6);}catch(Exception e){run.fatal(e);}
+			this.worker.endCleanup();
         }
     }
     private void retain(Map<String,Object> result,List<Map<String,Object>> artifacts,String kind,BodyStore body,String type)throws Exception{

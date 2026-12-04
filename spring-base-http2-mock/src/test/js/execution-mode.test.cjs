@@ -5,6 +5,8 @@ const scenario=()=>({paths:[model.newPath('p')],loopCount:3,maxWorkers:2,runTime
 test('normalizes old scenarios and paths without mutating original JSON',()=>{
  const raw=scenario();delete raw.paths[0].delay;const s=model.normalizeScenario(raw);
  assert.equal(s.executionMode,'LOOPS');assert.equal(s.durationSeconds,60);assert.equal(raw.executionMode,undefined);
+ assert.equal(s.skipTlsVerification,false);
+ assert.equal(model.normalizeScenario({...raw,skipTlsVerification:true}).skipTlsVerification,true);
  assert.deepEqual(s.paths[0].delay,{mode:'NONE',fixedMillis:0,minMillis:0,maxMillis:0});
 });
 test('selected execution limit alone controls validation and estimate',()=>{

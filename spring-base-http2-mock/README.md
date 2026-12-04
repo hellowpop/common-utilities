@@ -43,6 +43,8 @@ Spring 앱 하나만 실행하고 [Request Caller](http://localhost:8080/caller/
 
 시나리오 편집·YAML 가져오기/다운로드·반복/시간 기준 실행·취소·진행 SSE·이력·요청 본문·로그·HTML 보고서를 제공한다. 세부 사용법과 JSON 예제는 [caller 사용법](caller-README.md), 설계·개발내역은 [caller 설계](caller-project.md), 전체 파일 이관은 [이관 기록](caller-migration.md)을 참고한다. 테스트 대상으로 `http://127.0.0.1:8080` + `/api/echo`, Netty `http://127.0.0.1:28080`, response `http://127.0.0.1:28081`를 지정할 수 있다.
 
+자체 서명 인증서를 쓰는 테스트 서버는 시나리오 편집에서 **HTTPS 인증서 검증 → 생략 (테스트용)** 을 선택한다. 기본값은 **검증**이며 JSON은 `"skipTlsVerification": true`, YAML은 `skipTlsVerification: true`로 생략할 수 있다. 취소한 시나리오는 종료 정리가 끝나면 다시 실행할 수 있다.
+
 API는 기존 caller의 `/api/csrf`, `/api/example`, `/api/status`, `/api/scenarios/**`, `/api/runs/**`를 유지한다. 변경 요청은 `/api/csrf`에서 받은 세션 쿠키와 `X-CSRF-Token`을 함께 전달한다. caller 화면/API에만 보안 필터를 적용하며 기존 mock 요청은 종전대로 호출한다. caller API는 HTTP/1.1과 HTTPS HTTP/2를 지원하고 기존 mock `/api/*`의 HTTP/1.1 제한은 유지한다.
 
 ### Caller 실행 상세와 단위 요청 조회

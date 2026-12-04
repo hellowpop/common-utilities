@@ -8,7 +8,11 @@ import io.netty.channel.nio.NioEventLoopGroup;
 import io.netty.channel.socket.SocketChannel;
 import io.netty.channel.socket.nio.NioSocketChannel;
 import io.netty.handler.codec.http.*;
+import io.netty.handler.ssl.SslContext;
+import io.netty.handler.ssl.SslContextBuilder;
 import io.netty.handler.ssl.SslHandler;
+import io.netty.handler.ssl.SslProvider;
+import io.netty.handler.ssl.util.InsecureTrustManagerFactory;
 import io.netty.util.concurrent.GlobalEventExecutor;
 import javax.net.ssl.*;
 import java.io.*;
@@ -26,6 +30,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * performs body file I/O; the event loop only copies and releases decoded chunks.
  */
 public final class NettyTransport implements AutoCloseable {
+	private static final SslContext UNVERIFIED_TLS = unverifiedContext();
     private final Path directory;
     private final long maximum;
     private final SSLContext sslContext;
@@ -47,6 +52,31 @@ public final class NettyTransport implements AutoCloseable {
     private static SSLContext defaultContext() {
         try { return SSLContext.getDefault(); } catch (Exception e) { throw new IllegalStateException(e); }
     }
+
+	private static SslContext unverifiedContext()
+	{
+		try
+		{
+			return SslContextBuilder.forClient().sslProvider(SslProvider.JDK)
+					.trustManager(InsecureTrustManagerFactory.INSTANCE).build();
+		}
+		catch (SSLException e)
+		{
+			throw new IllegalStateException("Cannot initialize test TLS context", e);
+		}
+	}
+
+	private SSLEngine tlsEngine(SocketChannel channel, String host, int port, boolean skipVerification)
+	{
+		SSLEngine engine = skipVerification ? UNVERIFIED_TLS.newEngine(channel.alloc(), host, port)
+				: this.sslContext.createSSLEngine(host, port);
+		engine.setUseClientMode(true);
+		SSLParameters params = engine.getSSLParameters();
+		params.setEndpointIdentificationAlgorithm(skipVerification ? null : "HTTPS");
+		engine.setSSLParameters(params);
+		return engine;
+	}
+
     public TransportResponse execute(TransportRequest request, Duration timeout) throws Exception {
         validate(request);
         if (timeout == null || timeout.isNegative() || timeout.isZero()) throw new IllegalArgumentException("Positive timeout required");
@@ -70,11 +100,9 @@ public final class NettyTransport implements AutoCloseable {
                     .option(ChannelOption.CONNECT_TIMEOUT_MILLIS,(int)Math.max(1,Math.min(10000,timeout.toMillis())))
                     .handler(new ChannelInitializer<SocketChannel>() {
                         @Override protected void initChannel(SocketChannel ch) {
-                            if (tls) {
-                                SSLEngine engine=sslContext.createSSLEngine(uri.getHost(),port);engine.setUseClientMode(true);
-                                SSLParameters params=engine.getSSLParameters();params.setEndpointIdentificationAlgorithm("HTTPS");engine.setSSLParameters(params);
-                                ch.pipeline().addLast(new SslHandler(engine));
-                            }
+							if (tls)
+								ch.pipeline().addLast(new SslHandler(NettyTransport.this.tlsEngine(ch, uri.getHost(), port,
+										request.skipTlsVerification())));
                             ch.pipeline().addLast(new HttpClientCodec(4096,8192,8192,true),receiver);
                         }
                     });

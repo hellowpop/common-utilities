@@ -70,6 +70,15 @@ class TransportProtocolTest {
             assertThrows(Exception.class,()->strict.execute(new TransportRequest(URI.create("https://localhost:"+port),"POST",Map.of(),body,false),Duration.ofSeconds(3)));
             try(var response=custom.execute(new TransportRequest(URI.create("https://localhost:"+port),"POST",Map.of(),body,false),Duration.ofSeconds(3))){assertEquals(204,response.status());}
             assertThrows(Exception.class,()->custom.execute(new TransportRequest(URI.create("https://127.0.0.1:"+port),"POST",Map.of(),body,false),Duration.ofSeconds(3)));
+			URI mismatchedHost = URI.create("https://127.0.0.1:" + port);
+			Duration timeout = Duration.ofSeconds(3);
+			TransportRequest unverified = new TransportRequest(mismatchedHost, "POST", Map.of(), body, false, true);
+			try (TransportResponse response = strict.execute(unverified, timeout))
+			{
+				Assertions.assertEquals(204, response.status());
+			}
+			TransportRequest verified = new TransportRequest(mismatchedHost, "POST", Map.of(), body, false);
+			Assertions.assertThrows(SSLHandshakeException.class, () -> strict.execute(verified, timeout));
         } finally {server.stop(0);}
     }
     @Test void partialResponseFailsAndInterruptClosesConnection() throws Exception {

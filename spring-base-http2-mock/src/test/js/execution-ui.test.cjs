@@ -17,6 +17,13 @@ test('mode control toggles enabled limits and retains inactive values through JS
  assert.equal(JSON.parse(a.el('definition').value).loopCount,7);assert.equal(JSON.parse(a.el('definition').value).durationSeconds,90);
  a.el('duration').value='45';a.run('fields()');a.el('execution-mode').value='LOOPS';a.run('fields()');assert.equal(JSON.parse(a.el('definition').value).durationSeconds,45);assert.equal(a.el('loops').value,7);
 });
+test('HTTPS verification defaults on and the selector saves an explicit boolean',()=>{
+ const a=app();a.context.sample={title:'test',endpointBaseUrl:'https://localhost',paths:[]};
+ a.run('populate(sample)');assert.equal(a.el('tls-verification').value,'false');
+ a.el('tls-verification').value='true';a.el('tls-verification').listeners.change();
+ const saved=JSON.parse(a.el('definition').value);assert.equal(saved.skipTlsVerification,true);
+ a.context.sample=saved;a.run('populate(sample)');assert.equal(a.el('tls-verification').value,'true');
+});
 test('YAML import sends plain text with CSRF and populates a new scenario only after validation succeeds',async()=>{
  const a=app();const calls=[];a.el('yaml-input').value='title: imported';
  a.context.fetch=async(url,options)=>{calls.push({url,options});return {ok:true,json:async()=>({title:'imported',paths:[]})};};

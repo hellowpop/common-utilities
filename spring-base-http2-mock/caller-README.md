@@ -103,7 +103,8 @@ JSON 구문 색상 처리와 path 편집의 회귀 테스트는 Node.js가 설�
 - GET/HEAD는 `contentLength:[0]`, `contentEncoding:["IDENTITY"]`, `chunked:[false]`만 허용합니다. 기본 메서드는 POST입니다.
 - Host·Content-Length·Transfer-Encoding·Content-Type·Content-Encoding·Connection·Upgrade·Expect는 엔진이 관리합니다. script 수정 후에도 검증합니다.
 - 자동 redirect/retry/압축 해제를 하지 않습니다. 요청별 연결을 열고 닫으므로 keep-alive 성능 측정 도구로 해석하지 마세요. 응답 본문은 wire bytes로 보관합니다.
-- HTTPS는 JVM 기본 truststore와 호스트명 검증을 사용합니다. 별도 인증서는 JVM의 `javax.net.ssl.trustStore` / `javax.net.ssl.trustStorePassword` 설정으로 지정합니다.
+- HTTPS는 기본적으로 JVM truststore로 인증서 체인을 검증하고 대상 호스트명을 확인합니다. 별도 신뢰 저장소는 JVM의 `javax.net.ssl.trustStore` / `javax.net.ssl.trustStorePassword` 설정으로 지정합니다.
+- 자체 서명 인증서를 쓰는 테스트 환경에서는 시나리오 편집의 **HTTPS 인증서 검증 → 생략 (테스트용)** 을 선택하세요. JSON의 `"skipTlsVerification": true` 또는 YAML의 `skipTlsVerification: true`와 같으며, 해당 시나리오의 HTTPS 요청에 인증서 체인과 호스트명 확인을 모두 생략합니다. 기존 시나리오와 설정이 없는 시나리오는 기본값 `false`를 사용합니다.
 
 ## Worker와 전·후처리
 
@@ -161,6 +162,8 @@ scenario.post
 진입한 scope의 post는 pre 실패·요청 실패·취소에도 한 번 시도합니다. path pre 실패는 해당 path iteration을 생략하고 다음 path를 실행합니다. request pre/HTTP/post 실패는 해당 요청을 실패로 기록하고 다음 조합으로 진행합니다. worker/scenario hook 실패와 저장·로그·자원 오류는 실행을 중단합니다.
 
 COMPLETED는 실행 엔진의 완료입니다. 실패 요청/path hook이 있으면 `outcome=WITH_FAILURES`입니다. FAILED는 실행 자체의 실패, CANCELLED는 사용자/앱 종료 취소, INTERRUPTED는 이전 프로세스에서 정리가 끝나지 않은 실행입니다. 반복 횟수 기준은 `planned=completed+skipped`가 성립하며, 모든 모드에서 `completed=succeeded+failed`가 성립합니다.
+
+취소 시 진행 중인 요청 또는 대기를 중단하고 종료 훅과 결과 저장을 마무리합니다. 정리가 끝나면 같은 시나리오를 다시 실행할 수 있습니다.
 
 ### JEXL 컨텍스트
 

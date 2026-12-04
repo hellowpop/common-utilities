@@ -81,6 +81,7 @@ class CallerApiTest {
         String token=json.readTree(send("/api/csrf","GET",null,null).body()).get("token").asText();
         Scenario s=Scenario.example();s.title="YAML 복원";s.description="first\nsecond: # value";
         s.id="original";s.version=9;s.executionMode="DURATION";s.durationSeconds=3;s.seed=Long.MAX_VALUE;
+		s.skipTlsVerification = true;
         s.paths.get(0).headers.put("X-Tag",List.of("001","true"));s.paths.get(0).delay.mode="RANDOM";s.paths.get(0).delay.minMillis=10;s.paths.get(0).delay.maxMillis=20;
         s.paths.get(0).requestHooks.pre="worker.vars.put('x', '한글');\n// next";
         var downloaded=send("/api/scenarios/export","POST",json.writeValueAsString(s),token);
@@ -93,6 +94,7 @@ class CallerApiTest {
         s.id=null;s.version=0;assertEquals(json.valueToTree(s),json.valueToTree(draft));
         var created=send("/api/scenarios","POST",imported.body(),token);assertEquals(201,created.statusCode(),created.body());
         assertNotEquals("original",json.readTree(created.body()).path("id").asText());
+		org.junit.jupiter.api.Assertions.assertTrue(json.readTree(created.body()).path("skipTlsVerification").asBoolean());
         assertEquals(Long.toString(Long.MAX_VALUE),json.readTree(created.body()).path("seed").asText());
     }
     @Test void yamlImportRejectsUnsafeMalformedOrInvalidValuesWithoutPersistence()throws Exception{

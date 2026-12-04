@@ -19,6 +19,8 @@ HTTP/HTTPS·HTTP/2·SSE·WebSocket과 별도 mock 엔진을 같은 JVM에서 제
 
 단일 Boot 3 POM에서 JDBC/H2/PostgreSQL/Liquibase/Netty/JEXL/YAML 의존성을 관리한다. `CallerStore.initialize()`가 migration 후 복구를 시작하므로 Liquibase 자동 실행은 끈다. 저장 기본 경로는 `./data/caller`다. 기존 caller 데이터도 이 경로로 복사했다. 테스트는 임시 데이터 디렉터리와 context별 H2 메모리 DB로 격리하며 이전 caller의 Java/Node 테스트를 모두 이 프로젝트에서 실행한다.
 
+Request Caller는 시나리오의 `skipTlsVerification` 값을 저장하고 실행 스냅샷에서 읽는다. 값이 `true`이면 해당 시나리오의 HTTPS 요청에만 검증을 생략하는 별도 TLS 컨텍스트를 사용한다. 기본값은 `false`다. 취소는 워커당 한 번만 전달하고 종료 훅과 결과 저장 중에는 인터럽트를 전달하지 않는다. 정리 후 실행 슬롯을 반환해 같은 시나리오를 재실행할 수 있다.
+
 ## Response 서버 소스 통합 구성
 
 `http-mock-response-server`의 31개 구현 클래스와 7개 테스트 클래스를 동일한 `com.inzent.apim.utilities.http.mockserver` 패키지로 통합했다. 기존 `MockServicesLifecycle`과 `MockServicesProperties`가 엔진의 바인딩·설정·시작·종료·재시작을 계속 담당한다. Response 엔진은 JDK 소켓 기반이며 별도 runtime 의존성을 추가하지 않는다. `pom.xml`의 이전 artifact 의존성과 통합 빌드 스크립트의 response 선행 설치 단계는 제거했다.

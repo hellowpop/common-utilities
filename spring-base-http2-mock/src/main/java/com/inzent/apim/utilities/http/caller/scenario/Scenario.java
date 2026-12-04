@@ -10,6 +10,7 @@ public class Scenario {
     public String title="HTTP scenario";
     public String description="";
     public String endpointBaseUrl="http://localhost:8080";
+	public boolean skipTlsVerification = false;
     public boolean enabled=true;
     public int maxWorkers=4;
     public int loopCount=1;

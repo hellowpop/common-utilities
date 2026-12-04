@@ -18,6 +18,89 @@ import java.util.concurrent.atomic.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class RunServiceTest {
+	@Test
+	void repeatedCancellationLeavesWorkerCleanupUninterrupted()
+	{
+		RunState.Worker worker = new RunState.Worker(1, new CountDownLatch(1));
+		Assertions.assertTrue(worker.start());
+		try
+		{
+			worker.cancel();
+			Assertions.assertTrue(Thread.interrupted());
+			worker.cancel();
+			Assertions.assertFalse(Thread.interrupted());
+		}
+		finally
+		{
+			Thread.interrupted();
+		}
+	}
+
+	@Test
+	void firstCancellationDuringCleanupDoesNotInterruptWorker()
+	{
+		RunState.Worker worker = new RunState.Worker(1, new CountDownLatch(1));
+		Assertions.assertTrue(worker.start());
+		worker.beginCleanup();
+		try
+		{
+			worker.cancel();
+			Assertions.assertFalse(Thread.interrupted());
+		}
+		finally
+		{
+			worker.finish(true);
+		}
+	}
+
+	@Test
+	void cancelledScenarioCanRunAgainAfterCleanup() throws Exception
+	{
+		CountDownLatch received = new CountDownLatch(1);
+		CountDownLatch releaseFirst = new CountDownLatch(1);
+		AtomicInteger calls = new AtomicInteger();
+		this.server.createContext("/", exchange -> {
+			try (exchange)
+			{
+				exchange.getRequestBody().readAllBytes();
+				if (calls.getAndIncrement() == 0)
+				{
+					received.countDown();
+					releaseFirst.await(5, TimeUnit.SECONDS);
+				}
+				exchange.sendResponseHeaders(204, -1);
+			}
+			catch (InterruptedException e)
+			{
+				Thread.currentThread().interrupt();
+			}
+		});
+		this.server.start();
+		Scenario definition = this.scenario();
+		definition.maxWorkers = 1;
+		definition.paths.get(0).requestHooks.post = "exchange.success;";
+		Scenario saved = this.store.createScenario(definition);
+		String first = this.service.start(saved.id, null).get("id").toString();
+		try
+		{
+			Assertions.assertTrue(received.await(5, TimeUnit.SECONDS));
+			this.service.cancel(first);
+			this.service.cancel(first);
+			Assertions.assertEquals("CANCELLED", this.await(first).get("status"));
+		}
+		finally
+		{
+			releaseFirst.countDown();
+		}
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+		while (this.service.isRunningScenario(saved.id) && System.nanoTime() < deadline)
+			Thread.sleep(10);
+		Assertions.assertFalse(this.service.isRunningScenario(saved.id));
+		Assertions.assertFalse(this.service.degraded());
+		String next = this.service.start(saved.id, null).get("id").toString();
+		Assertions.assertEquals(2L, ((Number) this.await(next).get("succeeded")).longValue());
+	}
+
     @Test void durationContinuesPastLoopCountAndCompletesNormally()throws Exception{
         server.createContext("/",e->{e.getRequestBody().readAllBytes();e.sendResponseHeaders(204,-1);e.close();});server.start();
         Scenario s=scenario();s.maxWorkers=1;s.executionMode="DURATION";s.durationSeconds=1;s.loopCount=1;s.paths.get(0).payload.contentLength=List.of(64L);s.paths.get(0).delay.mode="FIXED";s.paths.get(0).delay.fixedMillis=100;

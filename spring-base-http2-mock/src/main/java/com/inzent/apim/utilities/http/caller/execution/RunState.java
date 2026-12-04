@@ -76,11 +76,58 @@ final class RunState {
     static long number(Object v){return v instanceof Number n?n.longValue():0;}
     static String brief(Throwable e){String msg=e.getClass().getSimpleName()+": "+String.valueOf(e.getMessage());return msg.length()>4096?msg.substring(0,4096):msg;}
     static final class Worker {
-        final int index;final CountDownLatch done;final AtomicBoolean claimed=new AtomicBoolean();
+        final int index;final CountDownLatch done;
         final Map<String,Object> vars=new LinkedHashMap<>();
         volatile Thread thread;volatile String status="SCHEDULED",startedAt,endedAt;volatile long completed;
+        private boolean claimed, cancelled, cleaningUp;
         Worker(int i,CountDownLatch latch){index=i;done=latch;}
-        void cancel(){if(claimed.compareAndSet(false,true)){status="SKIPPED";done.countDown();}Thread t=thread;if(t!=null)t.interrupt();}
+
+		synchronized boolean start()
+		{
+			if (this.claimed)
+				return false;
+			this.claimed = true;
+			this.thread = Thread.currentThread();
+			this.status = "RUNNING";
+			this.startedAt = Instant.now().toString();
+			return true;
+		}
+
+		synchronized void cancel()
+		{
+			if (this.cancelled)
+				return;
+			this.cancelled = true;
+			if (!this.claimed)
+			{
+				this.claimed = true;
+				this.status = "SKIPPED";
+				this.done.countDown();
+			}
+			else if (this.thread != null && !this.cleaningUp)
+				this.thread.interrupt();
+		}
+
+		synchronized void beginCleanup()
+		{
+			this.cleaningUp = true;
+			Thread.interrupted();
+		}
+
+		synchronized void endCleanup()
+		{
+			this.cleaningUp = false;
+		}
+
+		synchronized void finish(boolean stopping)
+		{
+			this.status = stopping ? "CANCELLED" : "COMPLETED";
+			this.endedAt = Instant.now().toString();
+			this.thread = null;
+			this.done.countDown();
+			Thread.interrupted();
+		}
+
         Map<String,Object> snapshot(){Map<String,Object> m=new LinkedHashMap<>();m.put("index",index);m.put("status",status);m.put("threadName",thread==null?null:thread.getName());m.put("startedAt",startedAt);m.put("endedAt",endedAt);m.put("completed",completed);return m;}
     }
 }
