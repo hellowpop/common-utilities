@@ -53,6 +53,7 @@ Request Caller는 시나리오의 `skipTlsVerification` 값을 저장하고 실�
 | --- | --- |
 | `src/main/java/com/inzent/apim/utilities/http/caller/` | 시나리오, payload, Netty transport, 실행·취소, JEXL, 저장·복구, 로그, REST/SSE·보고서 |
 | `src/main/resources/caller-ui/` | 시나리오 UI와 JavaScript/CSS |
+| `src/main/resources/static/server-resources.js` | 콘솔 탭 전환, Hazelcast 연결 폼과 객체 그리드 |
 | `src/main/resources/db/changelog/master.xml` | caller 스키마·인덱스·migration |
 | `src/test/java/com/inzent/apim/utilities/http/caller/`, `src/test/js/` | 이전 caller의 Java/Node 전체 회귀 테스트 |
 | `caller-README.md` | 현재 통합 앱의 caller 사용법 |
@@ -81,12 +82,19 @@ SSE는 HTTP/1.1과 HTTPS HTTP/2를 허용한다. WebSocket은 HTTP/1.1 Upgrade �
 
 REPLY와 같은 HTTP 요청 완료 조건을 사용한다. 바인딩마다 원자적 순번을 유지하며 완전한 요청을 확인한 뒤 지연 전에 하나의 응답을 선택한다. 순번은 목록 끝에서 돌아가고 엔진 재시작 시 초기화한다. `HttpResponseWriter`는 고정 길이 또는 청크 프레이밍을 선택하고 생성된 Content-Type과 Content-Encoding을 응답에 반영한다. [설정 및 호출 예제](README.md#http-mock-response-설정)
 
+## Hazelcast 서버리소스
+
+`HazelcastResourcesController`는 콘솔에서 입력한 클러스터 이름, TCP 주소, 연결 제한시간을 Hazelcast 5.7 Java `ClientConfig`로 변환한다. 연결은 단일 멤버 라우팅을 사용하며 자동 탐색과 끊김 후 재연결을 비활성화한다. 같은 출처 검사는 Mock 서비스 제어와 공통으로 적용하며, 동시에 최대 4개의 조회를 수행한다.
+
+클라이언트는 요청마다 생성한다. 연결 후 `getDistributedObjects()`를 호출하고 객체 이름과 서비스 이름을 이름순으로 반환한다. 조회 성공 여부와 관계없이 생성된 클라이언트를 정리한다. 콘솔은 같은 출처로 JSON을 전송하고 결과를 읽기 전용 그리드에 표시한다. [사용법](README.md#서버리소스에서-hazelcast-객체-조회)
+
 ## 엔드포인트
 
 | 경로 | 메서드 | 동작 |
 | --- | --- | --- |
 | `/api/echo` | GET/POST/PUT/DELETE | 요청 메서드·URI·쿼리·프로토콜·다중 헤더 JSON, 본문 반사 없음 |
 | `/api/execute-mock-request` | POST JSON | 백그라운드 payload 조합 요청, 같은 연결에서 SSE 응답 |
+| `/test/server-resources/hazelcast` | POST JSON | Hazelcast 연결 후 분산 객체 이름과 서비스 이름 조회 |
 | `/http2/ping` | GET | HTTPS HTTP/2의 애플리케이션 ACK JSON; 실제 PING 프레임은 Tomcat 처리 |
 | `/sse/call` | GET | 서버 UTC 시각과 순번을 1초마다 10회 보내고 종료 |
 | `/ws/call` | WebSocket | 서버 시각과 순번을 1초마다 10회 보내고 close 1000 |

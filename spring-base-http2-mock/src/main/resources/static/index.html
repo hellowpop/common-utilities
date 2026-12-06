@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/test-console.css">
   <script src="/test-console.js" defer></script>
   <script src="/execute-console.js" defer></script>
+  <script src="/server-resources.js" defer></script>
 </head>
 <body>
 <header class="topbar"><div class="brand"><span class="brand-mark" aria-hidden="true">↔</span> INZENT <span class="brand-divider">/</span> <span>Developer tools</span></div><span class="build-label">SPRING BOOT MOCK</span></header>
@@ -18,6 +19,11 @@
     <nav aria-label="전송 방식"><a href="/caller/">Request Caller 열기 ↗</a><a id="http-link" target="_blank" rel="noopener">HTTP 콘솔 열기 ↗</a><a id="https-link" target="_blank" rel="noopener">HTTPS 콘솔 열기 ↗</a></nav>
   </section>
   <p id="connection-note" class="connection-note" role="status">포트 정보를 불러오는 중입니다.</p>
+  <div class="console-tabs" role="tablist" aria-label="콘솔 메뉴">
+    <button id="mock-tab" type="button" role="tab" aria-selected="true" aria-controls="mock-panel">Mock 테스트</button>
+    <button id="resources-tab" type="button" role="tab" aria-selected="false" aria-controls="resources-panel" tabindex="-1">서버리소스</button>
+  </div>
+  <div id="mock-panel" role="tabpanel" aria-labelledby="mock-tab">
   <section class="services-panel" aria-labelledby="services-title">
     <div class="card-heading"><h2 id="services-title">Mock 서비스 제어</h2><button id="services-refresh" class="secondary" type="button">새로 고침</button></div>
     <p class="description">엔진별 시작·중지를 제어합니다. response 바인딩은 함께 제어하며, 테스트 콘솔과 기존 HTTP/HTTPS 서버는 계속 실행됩니다. 중지하면 해당 엔진의 연결과 예약 작업도 종료됩니다.</p>
@@ -77,6 +83,43 @@
     </div>
     <div class="result-header"><span>SSE RESULT LOG</span><span>최근 40개 이벤트 · 개별 응답은 endpointUrl · status</span></div><pre id="execution-log" class="output" role="log" aria-live="polite" tabindex="0">started → response → summary</pre>
   </section>
+  </div>
+  <div id="resources-panel" role="tabpanel" aria-labelledby="resources-tab" hidden>
+    <section class="card resource-card" aria-labelledby="hazelcast-title">
+      <h2 id="hazelcast-title">Hazelcast</h2>
+      <form id="hazelcast-form">
+        <fieldset id="hazelcast-fields" class="resource-fields">
+          <legend class="resource-legend">클라이언트 설정</legend>
+          <div class="resource-inputs">
+            <div>
+              <label for="hazelcast-cluster">클러스터 이름</label>
+              <input id="hazelcast-cluster" value="dev" maxlength="128" required>
+            </div>
+            <div>
+              <label for="hazelcast-timeout">연결 제한시간(초)</label>
+              <input id="hazelcast-timeout" type="number" value="5" min="1" max="15" required>
+            </div>
+            <div class="resource-addresses">
+              <label for="hazelcast-addresses">멤버 주소</label>
+              <textarea id="hazelcast-addresses" rows="2" maxlength="2100" spellcheck="false" aria-describedby="hazelcast-address-hint" required>127.0.0.1:5701</textarea>
+              <p id="hazelcast-address-hint" class="hint">host:port 형식으로 입력하세요. 여러 주소는 줄바꿈 또는 쉼표로 구분합니다.</p>
+            </div>
+          </div>
+          <button type="submit">Connect</button>
+        </fieldset>
+      </form>
+      <div class="resource-results">
+        <div class="card-heading"><h2 id="hazelcast-objects-title">분산 객체</h2><span id="hazelcast-status" class="status">대기</span></div>
+        <p id="hazelcast-message" class="hint" role="status">연결하면 객체 목록이 표시됩니다.</p>
+        <div id="hazelcast-grid" class="resource-grid" role="region" aria-labelledby="hazelcast-objects-title" tabindex="0" hidden>
+          <table aria-labelledby="hazelcast-objects-title">
+            <thead><tr><th scope="col">객체 이름</th><th scope="col">서비스 이름</th></tr></thead>
+            <tbody id="hazelcast-objects"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
   <footer><span class="live-dot"></span> spring-base-http2-mock <span>로컬 프로토콜 테스트 · 각 요청은 현재 페이지와 같은 출처로 전송됩니다.</span></footer>
 </main>
 </body>
