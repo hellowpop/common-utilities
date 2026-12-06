@@ -73,5 +73,19 @@ mock:
             read-chunk-size: 1024
             read-interval: 100ms
             read-timeout-millis: 30000
+        - name: payload-sequence
+          scenario: PAYLOAD_SEQUENCE
+          host: "${RESPONSE_MOCK_HOST:127.0.0.1}"
+          port: ${RESPONSE_PAYLOAD_SEQUENCE_PORT:28084}
+          options:
+            read-timeout-millis: 30000
+          payloads:
+            - content-type: APPLICATION_JSON
+              content-length: 128
+              block-size: 32
+            - content-type: APPLICATION_OCTET_STREAM
+              content-encoding: GZIP
+              content-length: 256
+              chunked: true
   http:
     port: ${HTTP_PORT:8080}

@@ -2,11 +2,15 @@ package com.inzent.apim.utilities.http2mock;
 
 import java.net.*;
 import java.net.http.*;
+import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.*;
+import java.util.zip.GZIPInputStream;
+import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.boot.web.embedded.tomcat.TomcatWebServer;
 import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
 import static org.assertj.core.api.Assertions.*;
@@ -210,6 +214,53 @@ class MockServicesIntegrationTest {
         }
         try (var free = new ServerSocket()) {
             free.setReuseAddress(true); free.bind(new InetSocketAddress("127.0.0.1", nettyPort));
+        }
+    }
+
+    @Test
+    void servesGeneratedPayloadsInOrderAndResetsOnRestart() throws Exception {
+        String binding = "--mock.services.response.bindings[0].";
+        try (ConfigurableApplicationContext context = new SpringApplicationBuilder(MockApplication.class).run(
+                "--server.port=0", "--mock.http.port=0", "--spring.main.banner-mode=off",
+                "--mock.services.netty.enabled=false", "--mock.services.response.enabled=true",
+                binding + "name=generated", binding + "scenario=PAYLOAD_SEQUENCE", binding + "port=0",
+                binding + "payloads[0].content-type=APPLICATION_OCTET_STREAM",
+                binding + "payloads[0].content-length=6",
+                binding + "payloads[1].content-type=APPLICATION_JSON",
+                binding + "payloads[1].content-encoding=GZIP", binding + "payloads[1].chunked=true",
+                binding + "payloads[1].content-length=2")) {
+            MockServicesLifecycle services = context.getBean(MockServicesLifecycle.class);
+            URI target = URI.create("http://127.0.0.1:" + services.endpoints().get(0).port() + "/");
+            HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
+            HttpRequest request = HttpRequest.newBuilder(target).timeout(Duration.ofSeconds(5)).build();
+
+            try (Socket incomplete = new Socket(target.getHost(), target.getPort())) {
+                incomplete.setSoTimeout(5000);
+                incomplete.getOutputStream().write("GET / HTTP/1.1\r\n".getBytes(StandardCharsets.US_ASCII));
+                incomplete.shutdownOutput();
+                incomplete.getInputStream().readAllBytes();
+            }
+            HttpResponse<String> first = client.send(request, HttpResponse.BodyHandlers.ofString());
+            Assertions.assertThat(first.statusCode()).isEqualTo(200);
+            Assertions.assertThat(first.headers().firstValue("Content-Type")).contains("application/octet-stream");
+            Assertions.assertThat(first.headers().firstValueAsLong("Content-Length")).hasValue(6);
+            Assertions.assertThat(first.body()).isEqualTo("012345");
+
+            HttpResponse<byte[]> second = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            Assertions.assertThat(second.headers().firstValue("Content-Type")).contains("application/json; charset=UTF-8");
+            Assertions.assertThat(second.headers().firstValue("Content-Encoding")).contains("gzip");
+            Assertions.assertThat(second.headers().firstValue("Transfer-Encoding")).contains("chunked");
+            Assertions.assertThat(second.headers().firstValue("Content-Length")).isEmpty();
+            try (GZIPInputStream decoded = new GZIPInputStream(new ByteArrayInputStream(second.body()))) {
+                Assertions.assertThat(new String(decoded.readAllBytes(), StandardCharsets.UTF_8)).isEqualTo("{}");
+            }
+            Assertions.assertThat(client.send(request, HttpResponse.BodyHandlers.ofString()).body()).isEqualTo("012345");
+
+            services.control("response", "stop");
+            services.control("response", "start");
+            URI restarted = URI.create("http://127.0.0.1:" + services.endpoints().get(0).port() + "/");
+            HttpRequest restartedRequest = HttpRequest.newBuilder(restarted).timeout(Duration.ofSeconds(5)).build();
+            Assertions.assertThat(client.send(restartedRequest, HttpResponse.BodyHandlers.ofString()).body()).isEqualTo("012345");
         }
     }
 

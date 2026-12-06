@@ -5,6 +5,7 @@ import java.net.InetAddress;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Supplier;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.SmartLifecycle;
 import org.springframework.core.io.ResourceLoader;
@@ -147,19 +148,31 @@ public class MockServicesLifecycle implements SmartLifecycle {
             case SLOW_READ -> MockCase.SLOW_READ;
             case CLOSE -> context -> { throw new CloseClientException(binding.delay()); };
             case REPLY -> {
-                var reply = binding.reply().toResponse();
-                var limits = binding.reply().limits();
-                yield context -> {
-                    context.runPoint(MockPoint.ON_CONNECTED);
-                    while (true) {
-                        var request = context.readHttpProtocol(limits);
-                        if (!request.completedRequests().isEmpty()) {
-                            context.delay(binding.delay());
-                            throw new SendResponseException(reply);
-                        }
-                        if (request.endOfInput()) return;
-                    }
-                };
+                MockResponse reply = binding.reply().toResponse();
+                yield replyScenario(binding, () -> reply);
+            }
+            case PAYLOAD_SEQUENCE -> replyScenario(binding, PayloadResponseSequence.prepare(binding));
+        };
+    }
+
+    private static MockScenario replyScenario(MockServicesProperties.Binding binding, Supplier<MockResponse> responses)
+    {
+        HttpProtocolLimits limits = binding.reply().limits();
+        return context ->
+        {
+            context.runPoint(MockPoint.ON_CONNECTED);
+            while (true)
+            {
+                HttpProtocolResult request = context.readHttpProtocol(limits);
+                if (!request.completedRequests().isEmpty())
+                {
+                    context.checkCancelled();
+                    MockResponse response = responses.get();
+                    context.delay(binding.delay());
+                    throw new SendResponseException(response);
+                }
+                if (request.endOfInput())
+                    return;
             }
         };
     }

@@ -70,9 +70,16 @@ Request Caller는 시나리오의 `skipTlsVerification` 값을 저장하고 실�
 | Spring HTTPS | `localhost:8443` | `server.port` / `PORT`, TLS ALPN h2 및 HTTP/1.1 |
 | Netty mock | `127.0.0.1:28080` | `mock.services.netty` |
 | Response REPLY / WAIT / SLOW | `127.0.0.1:28081` / `28082` / `28083` | `mock.services.response.bindings` |
+| Response PAYLOAD_SEQUENCE | `127.0.0.1:28084` | `mock.services.response.bindings[].payloads` |
 
 `ProtocolFilter`가 정규화된 servlet path로 경로별 TLS/버전을 검사한다. HTTP의 `/http2/*`는 403, HTTPS에서 HTTP/1.1의 `/http2/*`와 HTTP/2의 mock `/api/*`는 505를 반환한다. caller 소유 API는 `CallerRoutes.isApi`로 구분해 HTTP/1.1과 HTTPS HTTP/2를 허용한다.
 SSE는 HTTP/1.1과 HTTPS HTTP/2를 허용한다. WebSocket은 HTTP/1.1 Upgrade 방식이며 WS/WSS를 제공한다. 자동 HTTPS redirect, h2c, HTTP/2 WebSocket은 제공하지 않는다.
+
+## 순차 생성 응답
+
+`MockServicesLifecycle`은 Response 엔진의 `PAYLOAD_SEQUENCE` 바인딩을 등록할 때 `PayloadResponseSequence`를 생성한다. 각 항목은 `http-payload-generator` 콜백 안에서 읽어 불변 `MockResponse`로 보관한다. 압축 전과 인코딩 후 본문 합계는 바인딩별 각각 최대 16 MiB다. 생성 오류는 기존 엔진 시작 실패 및 정리 경로로 전달한다.
+
+REPLY와 같은 HTTP 요청 완료 조건을 사용한다. 바인딩마다 원자적 순번을 유지하며 완전한 요청을 확인한 뒤 지연 전에 하나의 응답을 선택한다. 순번은 목록 끝에서 돌아가고 엔진 재시작 시 초기화한다. `HttpResponseWriter`는 고정 길이 또는 청크 프레이밍을 선택하고 생성된 Content-Type과 Content-Encoding을 응답에 반영한다. [설정 및 호출 예제](README.md#http-mock-response-설정)
 
 ## 엔드포인트
 

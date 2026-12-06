@@ -84,6 +84,7 @@ Response 서버는 `src/main/java/com/inzent/apim/utilities/http/mockserver/`의
 | Response REPLY | `127.0.0.1:28081` | 전체 HTTP 요청 수신 후 설정된 상태·본문 응답 및 close |
 | Response WAIT | `127.0.0.1:28082` | 데이터를 소비하며 클라이언트 EOF 대기, 응답 없음 |
 | Response SLOW_READ | `127.0.0.1:28083` | 설정한 크기와 간격으로 느리게 읽기, 응답 없음 |
+| Response PAYLOAD_SEQUENCE | `127.0.0.1:28084` | 요청마다 생성된 payload 목록의 다음 항목을 응답하고 연결 종료 |
 
 추가 서버는 기본적으로 loopback에 바인딩하는 평문 HTTP/TCP 서비스다. HTTPS/HTTP/2는 기존 8443에서 제공한다.
 콘솔의 **Mock 서비스 제어**에서 Netty와 response 엔진의 상태·주소를 확인하고 각각 시작·중지할 수 있다.
@@ -203,22 +204,45 @@ mock:
         - name: delayed-close
           scenario: CLOSE
           host: 127.0.0.1
-          port: 28084
+          port: 28085
           delay: 2s
+        - name: payload-sequence
+          scenario: PAYLOAD_SEQUENCE
+          host: 127.0.0.1
+          port: 28084
+          options:
+            read-timeout-millis: 30000
+          payloads:
+            - content-type: APPLICATION_JSON
+              content-length: 128
+              block-size: 32
+            - content-type: APPLICATION_OCTET_STREAM
+              content-encoding: GZIP
+              content-length: 256
+              chunked: true
 ```
 
-`scenario`는 `REPLY`, `CLOSE`, `WAIT_FOR_CLIENT_DISCONNECT`, `SLOW_READ` 중 하나다. 이름은 비어 있지 않아야 하며 중복할 수 없다.
-`delay`는 REPLY의 요청 수신 후 응답 전 지연 또는 CLOSE의 close 전 지연이다. wait/slow에는 적용하지 않으며 느린 읽기는 `options.read-interval`을 사용한다.
-REPLY는 완전한 HTTP 요청을 받은 뒤 응답한다. `reply.max-*`는 요청 파서 한도이며 응답 본문 크기 제한이 아니다.
+`scenario`는 `REPLY`, `CLOSE`, `WAIT_FOR_CLIENT_DISCONNECT`, `SLOW_READ`, `PAYLOAD_SEQUENCE` 중 하나다. 이름은 비어 있지 않아야 하며 중복할 수 없다.
+`delay`는 REPLY와 PAYLOAD_SEQUENCE의 요청 수신 후 응답 전 지연 또는 CLOSE의 연결 종료 전 지연이다. SLOW_READ의 읽기 간격은 `options.read-interval`로 설정한다.
+REPLY와 PAYLOAD_SEQUENCE는 완전한 HTTP 요청을 받은 뒤 응답한다. 두 타입의 요청 파서 한도는 `reply.max-*`로 설정한다.
 포트는 response 모듈에서 0~65535이며 0은 OS가 배정한다. 실제 주소는 `/test/services`에서 확인한다. Netty 포트는 1~65535다.
 `max-clients`는 모든 response 바인딩이 공유하는 최대 연결 수다. 소켓 옵션의 기본값·범위와 종료 계약은 [response 서버 사용법](response-README.md)을 따른다.
+
+PAYLOAD_SEQUENCE는 시작할 때 비어 있지 않은 `payloads` 목록의 각 항목으로 응답 본문을 생성한다. 요청마다 바인딩별 다음 항목을 선택해 HTTP 200으로 한 번 응답하고 연결을 닫는다. 마지막 항목 다음에는 첫 항목으로 돌아간다. 동시 요청은 서버가 순번을 배정한 순서대로 항목을 소비하며 응답 완료 순서는 달라질 수 있다. 미완료 요청은 항목을 소비하지 않는다. Response 엔진을 다시 시작하면 첫 항목부터 응답한다.
+
+항목별 기본값은 `chunked: false`, `content-type: APPLICATION_OCTET_STREAM`, `content-encoding: IDENTITY`, `content-length: 0`, `block-size: 128`이다. `content-length`는 압축 전 바이트 수다. 고정 길이 전송은 인코딩된 바이트 수를 Content-Length에 쓰고, 청크 전송은 Transfer-Encoding을 사용한다. 바인딩별 목록의 압축 전 합계와 인코딩 후 합계는 각각 최대 16 MiB다. 생성 설정이 잘못되면 Response 엔진 시작이 실패한다. 지원 타입·인코딩과 길이 규칙은 [Payload Generator](../http-payload-generator/README.md#api)를 참고한다.
+
+```powershell
+# 내장 예제는 JSON → gzip octet-stream → JSON 순서로 응답한다.
+1..3 | ForEach-Object { curl.exe --http1.1 -sS -D - -o NUL http://127.0.0.1:28084/ }
+```
 
 사용자 정의 `MockScenario`에서 `context.forceClose()`를 호출하면 현재 클라이언트 소켓을 즉시 닫는다. 연결만 종료하고 시나리오 코드는 계속 실행되므로, 시나리오도 끝내려면 호출 후 `return`한다. [연결 종료 예제](response-README.md#클라이언트-연결-강제-종료)
 
 `context.send(byte[])`는 현재 연결에 배열의 바이트를 그대로 전송한다. 전송 후 같은 연결에서 읽거나 다시 전송할 수 있다. [바이트 전송 예제](response-README.md#클라이언트에-바이트-전송)
 
 각 엔진을 끄려면 `--mock.services.netty.enabled=false`, `--mock.services.response.enabled=false`를 사용한다. 환경변수는 `NETTY_MOCK_ENABLED`, `RESPONSE_MOCK_ENABLED`다.
-기본 response 포트 환경변수는 `RESPONSE_MOCK_PORT`, `RESPONSE_WAIT_PORT`, `RESPONSE_SLOW_PORT`, 바인딩 주소는 `RESPONSE_MOCK_HOST`다.
+기본 response 포트 환경변수는 `RESPONSE_MOCK_PORT`, `RESPONSE_WAIT_PORT`, `RESPONSE_SLOW_PORT`, `RESPONSE_PAYLOAD_SEQUENCE_PORT`이며 바인딩 주소는 `RESPONSE_MOCK_HOST`다.
 프로세스 종료 시 열린 연결·예약·스레드를 함께 정리한다. 한 엔진이나 Spring 포트의 기동이 실패하면 앱 기동을 실패시키고 이미 시작한 엔진도 정리한다.
 새 서비스 추가나 Spring 설정 변경은 앱 재시작이 필요하다. Netty는 콘솔에서 중지 후 다시 시작할 때 지정된 외부 Netty YAML을 다시 읽는다.
 

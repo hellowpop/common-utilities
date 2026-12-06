@@ -30,10 +30,24 @@ final class HttpResponseWriter {
         };
         String headers = "HTTP/1.1 " + response.statusCode() + " " + reason + "\r\n"
             + "Content-Type: " + response.contentType() + "\r\n"
-            + "Content-Length: " + response.contentLength() + "\r\n"
+            + (response.contentEncoding() == null ? "" : "Content-Encoding: " + response.contentEncoding() + "\r\n")
+            + (response.chunked() ? "Transfer-Encoding: chunked\r\n" : "Content-Length: " + response.contentLength() + "\r\n")
             + "Connection: close\r\n\r\n";
-        output.write(headers.getBytes(StandardCharsets.US_ASCII));
-        response.writeBody(output);
+        writeAscii(output, headers);
+        if (response.chunked()) {
+            if (response.contentLength() > 0) {
+                writeAscii(output, Integer.toHexString(response.contentLength()) + "\r\n");
+                response.writeBody(output);
+                writeAscii(output, "\r\n");
+            }
+            writeAscii(output, "0\r\n\r\n");
+        } else {
+            response.writeBody(output);
+        }
         output.flush();
+    }
+
+    private static void writeAscii(OutputStream output, String value) throws IOException {
+        output.write(value.getBytes(StandardCharsets.US_ASCII));
     }
 }
