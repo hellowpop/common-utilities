@@ -54,7 +54,6 @@ public final class DuplexExchange {
 		try {
 			try {
 				send.run();
-				context.beginResponseWait();
 				context.sent(context.request()
 				                    .body()
 				                    .size());
@@ -66,7 +65,7 @@ public final class DuplexExchange {
 				sendDone.countDown();
 			}
 			try {
-				HttpResponsePayload result = response.isDone() || context.unlimitedResponseWait()
+				HttpResponsePayload result = response.isDone() || !context.hasExecutionDeadline()
 				                             ? response.get()
 				                             : response.get(context.remainingMillis(),
 				                                            TimeUnit.MILLISECONDS);

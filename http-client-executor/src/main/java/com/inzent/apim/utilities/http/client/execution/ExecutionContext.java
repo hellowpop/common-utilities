@@ -76,7 +76,6 @@ public final class ExecutionContext
 	private boolean detached;
 	private Thread owner;
 	private volatile long deadline;
-	private volatile boolean unlimitedResponseWait;
 	private HttpRequestPayload request;
 	private HttpResponsePayload response;
 	private BodyStore capture;
@@ -203,7 +202,7 @@ public final class ExecutionContext
 			try {
 				TimeUnit.NANOSECONDS.timedWait(this,
 				                               Math.min(remaining,
-				                                        this.deadline - now));
+				                                        this.remainingNanos(now)));
 			}
 			catch (InterruptedException interrupted) {
 				Thread.currentThread()
@@ -250,9 +249,11 @@ public final class ExecutionContext
 		this.used = true;
 		this.running = true;
 		this.owner = Thread.currentThread();
-		this.deadline = System.nanoTime() + this.executor.configure()
-		                                                 .executionTimeout()
-		                                                 .toNanos();
+		if (this.hasExecutionDeadline()) {
+			this.deadline = System.nanoTime() + this.executor.configure()
+			                                                 .executionTimeout()
+			                                                 .toNanos();
+		}
 		this.transition(State.PREPARING,
 		                "PREPARE_BODY",
 		                "START");
@@ -356,12 +357,6 @@ public final class ExecutionContext
 		}
 	}
 
-	public synchronized void cancelOnDeadline() {
-		if (!this.unlimitedResponseWait) {
-			this.cancel();
-		}
-	}
-
 	public boolean belongsTo(HttpClientExecutor executor) {
 		return this.executor == executor;
 	}
@@ -382,7 +377,7 @@ public final class ExecutionContext
 		if (this.cancelled) {
 			throw new CancellationException("Execution cancelled or timed out");
 		}
-		if (!this.unlimitedResponseWait && System.nanoTime() >= this.deadline) {
+		if (this.remainingNanos(System.nanoTime()) <= 0) {
 			throw new java.net.SocketTimeoutException("Execution deadline exceeded");
 		}
 	}
@@ -390,7 +385,13 @@ public final class ExecutionContext
 	public long remainingMillis() throws IOException {
 		this.checkCancelled();
 		return Math.max(1,
-		                java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(this.deadline - System.nanoTime()));
+		                TimeUnit.NANOSECONDS.toMillis(this.remainingNanos(System.nanoTime())));
+	}
+
+	private long remainingNanos(long now) {
+		return this.hasExecutionDeadline()
+		       ? this.deadline - now
+		       : Long.MAX_VALUE;
 	}
 
 	public int socketReadTimeoutMillis() throws IOException {
@@ -405,15 +406,8 @@ public final class ExecutionContext
 		                        this.readTimeout.toMillis());
 	}
 
-	public synchronized void beginResponseWait() throws IOException {
-		if (this.readTimeout.isZero()) {
-			this.checkCancelled();
-			this.unlimitedResponseWait = true;
-		}
-	}
-
-	public boolean unlimitedResponseWait() {
-		return this.unlimitedResponseWait;
+	public boolean hasExecutionDeadline() {
+		return !this.readTimeout.isZero();
 	}
 
 	public void connectResult(boolean success,
@@ -620,7 +614,7 @@ public final class ExecutionContext
 		}
 
 		/**
-		 * Override the Java socket read timeout. Zero or a negative value waits indefinitely after sending.
+		 * Override the Java socket read timeout. Zero or a negative value disables the read timeout and execution deadline.
 		 */
 		public Builder readTimeout(Duration timeout) {
 			if (this.executor.connectorType() != ConnectorType.JAVA) {

@@ -30,14 +30,18 @@ import com.inzent.apim.utilities.http.client.spi.Http1Protocol;
 
 class Http1IntegrationTest {
 	@ParameterizedTest
-	@CsvSource({"default, 2000, false",
-	            "30, 2000, false",
-	            "1500, 2000, true",
-	            "0, 500, true",
-	            "-1, 500, true"})
+	@CsvSource({"default, 2000, false, false",
+	            "30, 2000, false, false",
+	            "1500, 2000, true, false",
+	            "0, 500, true, false",
+	            "-1, 500, true, false",
+	            "0, 500, true, true",
+	            "-1, 500, true, true"})
 	void javaReadTimeoutCanBeOverridden(String readTimeout,
 	                                    long executionTimeoutMillis,
-	                                    boolean succeeds) throws Exception {
+	                                    boolean succeeds,
+	                                    boolean splitUpload) throws Exception {
+		byte[] payload = "AB".getBytes(StandardCharsets.US_ASCII);
 		ConnectionConfigure configure = ConnectionConfigure.builder()
 		                                                   .responseIdleTimeout(Duration.ofMillis(50))
 		                                                   .executionTimeout(Duration.ofMillis(executionTimeoutMillis))
@@ -51,6 +55,11 @@ class Http1IntegrationTest {
 				try (Socket socket = server.accept()) {
 					socket.setSoTimeout(3000);
 					readHeaders(socket.getInputStream());
+					if (splitUpload) {
+						Assertions.assertArrayEquals(payload,
+						                             socket.getInputStream()
+						                                   .readNBytes(payload.length));
+					}
 					Thread.sleep(800);
 					socket.getOutputStream()
 					      .write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK".getBytes(StandardCharsets.US_ASCII));
@@ -63,6 +72,13 @@ class Http1IntegrationTest {
 			                                                   .url(URI.create("http://127.0.0.1:" + server.getLocalPort()));
 			if (!"default".equals(readTimeout)) {
 				request.readTimeout(Duration.ofMillis(Long.parseLong(readTimeout)));
+			}
+			if (splitUpload) {
+				request.method(ConnectMethod.POST)
+				       .body(RequestBody.bytes("text/plain",
+				                               payload))
+				       .sendChunks(1,
+				                   Duration.ofMillis(800));
 			}
 			try (ExecutionContext context = request.build()) {
 				context.execute();

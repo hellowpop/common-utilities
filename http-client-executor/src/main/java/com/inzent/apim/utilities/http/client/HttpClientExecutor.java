@@ -197,10 +197,12 @@ public final class HttpClientExecutor
 					                                                        TimeUnit.MILLISECONDS);
 				}
 			}
-			timeout = this.timer.schedule(context::cancelOnDeadline,
-			                              this.configure.executionTimeout()
-			                                            .toNanos(),
-			                              TimeUnit.NANOSECONDS);
+			if (context.hasExecutionDeadline()) {
+				timeout = this.timer.schedule(context::cancel,
+				                              this.configure.executionTimeout()
+				                                            .toNanos(),
+				                              TimeUnit.NANOSECONDS);
+			}
 			context.prepare();
 			Http1Protocol.validate(context,
 			                       this.type);

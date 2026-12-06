@@ -337,7 +337,7 @@ try (ExecutionContext context = ExecutionContext.builder(executor)
 }
 ```
 
-양수를 지정하면 소켓 읽기에 해당 제한을 적용하며, 전체 `executionTimeout`도 적용한다. 옵션을 생략하면 실행기의 `responseIdleTimeout`을 사용한다. `Duration.ZERO` 또는 음수는 요청 전송이 끝난 뒤 전체 실행 제한 시간과 무관하게 응답을 기다린다. 준비, 연결, 송신에는 기존 시간 제한이 적용된다. 무제한 대기 중에도 `context.cancel()`로 연결을 닫을 수 있다.
+양수를 지정하면 해당 소켓 읽기 제한과 전체 `executionTimeout`을 적용한다. 옵션을 생략하면 실행기의 `responseIdleTimeout`을 사용한다. `Duration.ZERO` 또는 음수는 요청 시작부터 전체 `executionTimeout`과 소켓 읽기 제한을 해제한다. TCP 연결, TLS 핸드셰이크, 프록시 CONNECT, 풀 획득에는 각 단계의 개별 제한이 적용된다. 무제한 대기 중에도 `context.cancel()`로 연결을 닫을 수 있다.
 
 ## Java 요청 전송 후 소켓 종료
 
@@ -357,7 +357,7 @@ try (HttpClientManager manager = HttpClientManager.create(ConnectionConfigure.de
 }
 ```
 
-대기 중에는 응답을 읽지 않으며 `execute()`는 소켓이 닫힌 뒤 반환한다. 요청이 취소되거나 `executionTimeout`에 도달하면 설정한 대기 시간이 끝나기 전에 연결을 닫는다. 로컬 전송과 소켓 종료가 성공하면 상태는 `COMPLETED`, `requestSent()`는 `true`, `response()`는 `null`이다. `requestSent` 콜백은 소켓을 닫은 뒤 호출되며 `responseReceived` 콜백은 생략된다. 사용한 연결은 풀에서 폐기한다.
+대기 중에는 응답을 읽지 않으며 `execute()`는 소켓이 닫힌 뒤 반환한다. 요청이 취소되거나 활성화된 `executionTimeout`에 도달하면 설정한 대기 시간이 끝나기 전에 연결을 닫는다. 로컬 전송과 소켓 종료가 성공하면 상태는 `COMPLETED`, `requestSent()`는 `true`, `response()`는 `null`이다. `requestSent` 콜백은 소켓을 닫은 뒤 호출되며 `responseReceived` 콜백은 생략된다. 사용한 연결은 풀에서 폐기한다.
 
 [JavaCloseAfterSendSampleTest](src/test/java/com/inzent/apim/utilities/http/client/JavaCloseAfterSendSampleTest.java)는 HTTP와 HTTPS 루프백 서버에서 본문 전체를 받은 뒤 소켓이 즉시 닫히거나 지정 시간 동안 유지되는지 확인한다. 프로젝트 루트에서 실행한다.
 
