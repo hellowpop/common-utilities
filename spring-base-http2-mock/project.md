@@ -53,7 +53,7 @@ Request Caller는 시나리오의 `skipTlsVerification` 값을 저장하고 실�
 | --- | --- |
 | `src/main/java/com/inzent/apim/utilities/http/caller/` | 시나리오, payload, Netty transport, 실행·취소, JEXL, 저장·복구, 로그, REST/SSE·보고서 |
 | `src/main/resources/caller-ui/` | 시나리오 UI와 JavaScript/CSS |
-| `src/main/resources/static/server-resources.js` | 콘솔 탭 전환, Hazelcast 연결 폼과 객체 그리드 |
+| `src/main/resources/static/server-resources.js` | 콘솔 탭 전환, Hazelcast 연결 폼과 객체 그리드·상세 팝업 |
 | `src/main/resources/db/changelog/master.xml` | caller 스키마·인덱스·migration |
 | `src/test/java/com/inzent/apim/utilities/http/caller/`, `src/test/js/` | 이전 caller의 Java/Node 전체 회귀 테스트 |
 | `caller-README.md` | 현재 통합 앱의 caller 사용법 |
@@ -88,6 +88,8 @@ REPLY와 같은 HTTP 요청 완료 조건을 사용한다. 바인딩마다 원�
 
 클라이언트는 요청마다 생성한다. 연결 후 `getDistributedObjects()`를 호출하고 객체 이름과 서비스 이름을 이름순으로 반환한다. 조회 성공 여부와 관계없이 생성된 클라이언트를 정리한다. 콘솔은 같은 출처로 JSON을 전송하고 결과를 읽기 전용 그리드에 표시한다. [사용법](README.md#서버리소스에서-hazelcast-객체-조회)
 
+`HazelcastObjectRequest`는 상세 요청마다 객체 이름과 서비스 이름을 함께 확인하고 실제 객체 유형에 맞는 작업을 수행한다. Map은 문자열 키로 조회하고 `set`으로 문자열 값을 저장한다. Topic은 문자열을 발행한다. Queue는 `size`와 iterator를 사용해 최대 10개를 반환한다. Hazelcast iterator가 전체 Queue를 복사하므로 조회 직전 건수가 1,000건을 초과하면 `peek`으로 첫 항목만 반환한다. 상세 요청은 목록과 같은 연결 초기화, 연결 종료, 출처 검사 및 동시 처리 한도를 사용한다.
+
 ## 엔드포인트
 
 | 경로 | 메서드 | 동작 |
@@ -95,6 +97,7 @@ REPLY와 같은 HTTP 요청 완료 조건을 사용한다. 바인딩마다 원�
 | `/api/echo` | GET/POST/PUT/DELETE | 요청 메서드·URI·쿼리·프로토콜·다중 헤더 JSON, 본문 반사 없음 |
 | `/api/execute-mock-request` | POST JSON | 백그라운드 payload 조합 요청, 같은 연결에서 SSE 응답 |
 | `/test/server-resources/hazelcast` | POST JSON | Hazelcast 연결 후 분산 객체 이름과 서비스 이름 조회 |
+| `/test/server-resources/hazelcast/object` | POST JSON | 선택한 Map 검색·저장, Queue 건수·샘플 조회, Topic 발행 |
 | `/http2/ping` | GET | HTTPS HTTP/2의 애플리케이션 ACK JSON; 실제 PING 프레임은 Tomcat 처리 |
 | `/sse/call` | GET | 서버 UTC 시각과 순번을 1초마다 10회 보내고 종료 |
 | `/ws/call` | WebSocket | 서버 시각과 순번을 1초마다 10회 보내고 close 1000 |

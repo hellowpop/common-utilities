@@ -5,6 +5,8 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Semaphore;
+import java.util.function.Function;
+import java.util.function.Supplier;
 
 import jakarta.servlet.http.HttpServletRequest;
 
@@ -14,6 +16,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 import com.hazelcast.client.HazelcastClient;
 import com.hazelcast.client.config.ClientConfig;
@@ -31,12 +34,23 @@ final class HazelcastResourcesController
 	@PostMapping(value = "/test/server-resources/hazelcast", consumes = MediaType.APPLICATION_JSON_VALUE)
 	ResponseEntity<?> list(@RequestBody Connection connection, HttpServletRequest request)
 	{
+		return this.withClient(request, connection::toConfig, HazelcastResourcesController::objects);
+	}
+
+	@PostMapping(value = "/test/server-resources/hazelcast/object", consumes = MediaType.APPLICATION_JSON_VALUE)
+	ResponseEntity<?> object(@RequestBody HazelcastObjectRequest action, HttpServletRequest request)
+	{
+		return this.withClient(request, action::toConfig, action::execute);
+	}
+
+	private ResponseEntity<?> withClient(HttpServletRequest request, Supplier<ClientConfig> configuration, Function<HazelcastInstance, ?> action)
+	{
 		if (!ConsoleRequestOrigin.isSameOrigin(request))
 			return error(403, "다른 출처에서는 Hazelcast에 연결할 수 없습니다.");
 		ClientConfig config;
 		try
 		{
-			config = connection.toConfig();
+			config = configuration.get();
 		}
 		catch (IllegalArgumentException invalid)
 		{
@@ -47,11 +61,23 @@ final class HazelcastResourcesController
 
 		try
 		{
-			return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(objects(config));
+			HazelcastInstance client = HazelcastClient.newHazelcastClient(config);
+			try
+			{
+				return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(action.apply(client));
+			}
+			finally
+			{
+				client.shutdown();
+			}
+		}
+		catch (ResponseStatusException failure)
+		{
+			return error(failure.getStatusCode().value(), failure.getReason());
 		}
 		catch (RuntimeException failure)
 		{
-			return error(502, "Hazelcast에 연결하거나 객체 목록을 조회하지 못했습니다. 클러스터 이름과 멤버 주소를 확인하세요.");
+			return error(502, "Hazelcast 연결 또는 객체 작업에 실패했습니다. 멤버 주소, 클러스터 이름과 객체 상태를 확인하세요.");
 		}
 		finally
 		{
@@ -59,20 +85,12 @@ final class HazelcastResourcesController
 		}
 	}
 
-	private static List<ObjectRow> objects(ClientConfig config)
+	private static List<ObjectRow> objects(HazelcastInstance client)
 	{
-		HazelcastInstance client = HazelcastClient.newHazelcastClient(config);
-		try
-		{
-			return client.getDistributedObjects().stream()
-					.map(object -> new ObjectRow(object.getName(), object.getServiceName()))
-					.sorted(Comparator.comparing(ObjectRow::name).thenComparing(ObjectRow::serviceName))
-					.toList();
-		}
-		finally
-		{
-			client.shutdown();
-		}
+		return client.getDistributedObjects().stream()
+				.map(object -> new ObjectRow(object.getName(), object.getServiceName(), HazelcastObjectRequest.Kind.of(object)))
+				.sorted(Comparator.comparing(ObjectRow::name).thenComparing(ObjectRow::serviceName))
+				.toList();
 	}
 
 	private static ResponseEntity<Map<String, String>> error(int status, String message)
@@ -80,7 +98,7 @@ final class HazelcastResourcesController
 		return ResponseEntity.status(status).cacheControl(CacheControl.noStore()).body(Map.of("message", message));
 	}
 
-	record ObjectRow(String name, String serviceName) { }
+	record ObjectRow(String name, String serviceName, HazelcastObjectRequest.Kind kind) { }
 
 	record Connection(String clusterName, List<String> addresses, int connectTimeoutSeconds)
 	{

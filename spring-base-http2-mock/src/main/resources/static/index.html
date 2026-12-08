@@ -119,6 +119,42 @@
         </div>
       </div>
     </section>
+    <dialog id="hazelcast-detail" class="resource-dialog" aria-labelledby="hazelcast-detail-title">
+      <div class="card-heading resource-dialog-heading">
+        <h2 id="hazelcast-detail-title"></h2>
+        <form method="dialog"><button class="secondary" type="submit">닫기</button></form>
+      </div>
+      <p id="hazelcast-detail-type" class="hint resource-detail-type"></p>
+      <form id="hazelcast-map-form" hidden>
+        <fieldset id="hazelcast-map-fields" class="resource-detail-fields">
+          <label for="hazelcast-map-key">키</label>
+          <input id="hazelcast-map-key" maxlength="4096" required>
+          <label for="hazelcast-map-value">값</label>
+          <textarea id="hazelcast-map-value" rows="4" maxlength="65536"></textarea>
+          <p class="hint">키와 값은 문자열로 처리합니다. 기존 키로 저장하면 값을 덮어씁니다.</p>
+          <div class="actions">
+            <button type="submit" value="MAP_GET">키 검색</button>
+            <button type="submit" value="MAP_PUT" class="secondary">값 저장</button>
+          </div>
+        </fieldset>
+        <pre id="hazelcast-map-result" class="resource-value" aria-label="검색 결과" tabindex="0" hidden></pre>
+      </form>
+      <section id="hazelcast-queue-detail" aria-labelledby="hazelcast-queue-count" hidden>
+        <div class="card-heading">
+          <h3 id="hazelcast-queue-count">전체 건수</h3>
+          <button id="hazelcast-queue-refresh" type="button" class="secondary">새로 고침</button>
+        </div>
+        <ol id="hazelcast-queue-samples" class="resource-samples" aria-label="Queue 상위 샘플"></ol>
+      </section>
+      <form id="hazelcast-topic-form" hidden>
+        <fieldset id="hazelcast-topic-fields" class="resource-detail-fields">
+          <label for="hazelcast-topic-value">메시지</label>
+          <textarea id="hazelcast-topic-value" rows="5" maxlength="65536" required></textarea>
+          <div class="actions"><button type="submit">Publish</button></div>
+        </fieldset>
+      </form>
+      <p id="hazelcast-detail-message" class="resource-detail-message" role="status"></p>
+    </dialog>
   </div>
   <footer><span class="live-dot"></span> spring-base-http2-mock <span>로컬 프로토콜 테스트 · 각 요청은 현재 페이지와 같은 출처로 전송됩니다.</span></footer>
 </main>
